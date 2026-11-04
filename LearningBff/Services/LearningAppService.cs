@@ -20,6 +20,7 @@ public class LearningAppService : LearningBffAppService
     private readonly IRepository<LearningProgress, long> _learningProgressRepository;
     private readonly IRepository<Lesson, long> _lessonRepository;
     private readonly IRepository<Chapter, long> _chapterRepository;
+    private readonly IRepository<ExamResult, long> _examResultRepository;
     private readonly ICurrentUser _currentUser;
 
     public LearningAppService(
@@ -28,6 +29,7 @@ public class LearningAppService : LearningBffAppService
         IRepository<LearningProgress, long> learningProgressRepository,
         IRepository<Lesson, long> lessonRepository,
         IRepository<Chapter, long> chapterRepository,
+        IRepository<ExamResult, long> examResultRepository,
         ICurrentUser currentUser)
     {
         _enrollmentSubjectRepository = enrollmentSubjectRepository;
@@ -35,6 +37,7 @@ public class LearningAppService : LearningBffAppService
         _learningProgressRepository = learningProgressRepository;
         _lessonRepository = lessonRepository;
         _chapterRepository = chapterRepository;
+        _examResultRepository = examResultRepository;
         _currentUser = currentUser;
     }
 
@@ -624,5 +627,12 @@ public class LearningAppService : LearningBffAppService
         enrollment.IsActive = false;
         enrollment.UnregisteredAt = DateTime.UtcNow;
         await _enrollmentSubjectRepository.UpdateAsync(enrollment, autoSave: true);
+        var attempts = await (await _examResultRepository.GetQueryableAsync())
+            .Where(r => r.UserId == userId && r.Status == ExamResultStatus.InProgress && r.Exam!.SubjectId == subjectId)
+            .ToListAsync();
+        foreach (var attempt in attempts)
+            attempt.Status = ExamResultStatus.Expired;
+        if (attempts.Count > 0)
+            await _examResultRepository.UpdateManyAsync(attempts, autoSave: true);
     }
 }

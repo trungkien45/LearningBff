@@ -208,6 +208,9 @@
         border-radius: 0.5rem;
         transition: all 0.2s ease;
     }
+    .btn-complete-lesson.lesson-completion-hidden {
+        display: none;
+    }
 
     /* Empty state */
     .empty-lesson-state {
@@ -355,7 +358,8 @@
                         </div>
                         <div>
                             <button type="button" id="btnToggleComplete"
-                                    class="btn @(Model.CurrentLesson.IsCompleted ? "btn-success" : "btn-outline-success") btn-complete-lesson shadow-sm"
+                                    class="btn @(Model.CurrentLesson.IsCompleted ? "btn-success" : "btn-outline-success") btn-complete-lesson shadow-sm @(Model.CurrentLesson.IsCompleted ? "" : "lesson-completion-hidden")"
+                                    aria-hidden="@(Model.CurrentLesson.IsCompleted ? "false" : "true")"
                                     onclick="toggleLessonComplete(@Model.CurrentLesson.Id)">
                                 <i class="fas @(Model.CurrentLesson.IsCompleted ? "fa-check-circle" : "fa-circle")" id="btnCompleteIcon"></i>
                                 <span id="btnCompleteText">@(Model.CurrentLesson.IsCompleted ? "Đã hoàn thành" : "Đánh dấu hoàn thành")</span>
@@ -376,6 +380,7 @@
                             </div>
                         }
                     </div>
+                    <div id="lessonContentEnd" aria-hidden="true"></div>
 
                     <div class="d-flex align-items-center justify-content-between pt-3 border-top mt-auto">
                         @if (Model.CurrentLesson.PreviousLessonId.HasValue)
@@ -424,6 +429,16 @@
     <script src="https://uicdn.toast.com/editor/3.2.2/toastui-editor-all.min.js"></script>
     <script>
         var lessonContent = document.getElementById('lessonMarkdownContent');
+        var completeButton = document.getElementById('btnToggleComplete');
+        var lessonContentBody = document.querySelector('.lesson-content-body');
+        var contentEnd = document.getElementById('lessonContentEnd');
+
+        function showCompletionButton() {
+            if (!completeButton) return;
+            completeButton.classList.remove('lesson-completion-hidden');
+            completeButton.setAttribute('aria-hidden', 'false');
+        }
+
         if (lessonContent) {
             var markdown = lessonContent.dataset.content || '';
             toastui.Editor.factory({
@@ -432,6 +447,22 @@
                 initialValue: markdown,
                 usageStatistics: false
             });
+        }
+
+        if (completeButton && !completeButton.classList.contains('btn-success')) {
+            if (!lessonContentBody || !lessonContentBody.textContent.trim()) {
+                showCompletionButton();
+            } else if ('IntersectionObserver' in window && contentEnd) {
+                var completionObserver = new IntersectionObserver(function (entries) {
+                    if (entries.some(function (entry) { return entry.isIntersecting; })) {
+                        showCompletionButton();
+                        completionObserver.disconnect();
+                    }
+                }, { threshold: 0.1 });
+                completionObserver.observe(contentEnd);
+            } else {
+                showCompletionButton();
+            }
         }
 
         function toggleLessonComplete(lessonId) {

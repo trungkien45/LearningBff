@@ -17,6 +17,7 @@ public class ExamAppService : LearningBffAppService
     private readonly IRepository<Exam, long> _examRepository;
     private readonly IRepository<ExamResult, long> _examResultRepository;
     private readonly IRepository<ExamResultAnswer, long> _examResultAnswerRepository;
+    private readonly IRepository<EnrollmentSubject, long> _enrollmentSubjectRepository;
     private readonly ICurrentUser _currentUser;
 
     public ExamAppService(
@@ -24,12 +25,14 @@ public class ExamAppService : LearningBffAppService
         IRepository<Exam, long> examRepository,
         IRepository<ExamResult, long> examResultRepository,
         IRepository<ExamResultAnswer, long> examResultAnswerRepository,
+        IRepository<EnrollmentSubject, long> enrollmentSubjectRepository,
         ICurrentUser currentUser)
     {
         _subjectRepository = subjectRepository;
         _examRepository = examRepository;
         _examResultRepository = examResultRepository;
         _examResultAnswerRepository = examResultAnswerRepository;
+        _enrollmentSubjectRepository = enrollmentSubjectRepository;
         _currentUser = currentUser;
     }
 
@@ -202,6 +205,8 @@ public class ExamAppService : LearningBffAppService
             .FirstOrDefaultAsync(e => e.Id == examId)
             ?? throw new UserFriendlyException("Không tìm thấy đề thi.");
 
+        await EnsureActiveEnrollmentAsync(userId, exam.SubjectId);
+
         if (!exam.IsPublished)
             throw new UserFriendlyException("Đề thi chưa được phát hành.");
 
@@ -273,6 +278,7 @@ public class ExamAppService : LearningBffAppService
 
         var exam = result.Exam
             ?? throw new UserFriendlyException("Không tìm thấy thông tin đề thi.");
+        await EnsureActiveEnrollmentAsync(userId, exam.SubjectId);
 
         var elapsedSeconds = (int)(DateTime.UtcNow - result.StartTime).TotalSeconds;
         var totalAllowedSeconds = exam.DurationInMinutes * 60;
@@ -346,6 +352,7 @@ public class ExamAppService : LearningBffAppService
             throw new UserFriendlyException("Bài thi này đã được nộp hoặc đã hết hạn.");
 
         var exam = result.Exam!;
+        await EnsureActiveEnrollmentAsync(userId, exam.SubjectId);
         float totalEarnedScore = 0;
         var examResultAnswers = new List<ExamResultAnswer>();
         bool hasManualGradingQuestions = false;
@@ -600,5 +607,13 @@ public class ExamAppService : LearningBffAppService
             CorrectQuestions = questionsReview.Count(q => q.IsCorrect),
             Questions = questionsReview
         };
+    }
+
+    private async Task EnsureActiveEnrollmentAsync(Guid userId, long subjectId)
+    {
+        var enrolled = await _enrollmentSubjectRepository.AnyAsync(e =>
+            e.UserId == userId && e.SubjectId == subjectId && e.IsActive);
+        if (!enrolled)
+            throw new UserFriendlyException("Bạn cần đăng ký môn học để truy cập bài thi.");
     }
 }
