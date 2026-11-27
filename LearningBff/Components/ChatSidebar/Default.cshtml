@@ -1,0 +1,47 @@
+@* Chat Sidebar — hiển thị danh sách conversation dạng Facebook Chat *@
+<div id="chat-sidebar" class="chat-sidebar collapsed">
+
+    @* ── Header / Toggle bar ─────────────────────────── *@
+    <div class="chat-sidebar-header" id="chat-sidebar-toggle" title="Thu gọn / Mở rộng">
+        <span class="chat-sidebar-title">
+            <i class="fa-solid fa-comments me-2"></i>Tin nhắn
+        </span>
+        <span class="chat-sidebar-badges">
+            <span class="chat-unread-badge" id="chat-total-unread" style="display:none;"></span>
+            <i class="fa-solid fa-chevron-up chat-toggle-icon" id="chat-toggle-icon"></i>
+        </span>
+    </div>
+
+    @* ── Body (ẩn khi collapsed) ─────────────────────── *@
+    <div class="chat-sidebar-body" id="chat-sidebar-body">
+
+        @* Search *@
+        <div class="chat-search-wrap px-2 pt-2 pb-1">
+            <div class="input-group input-group-sm">
+                <span class="input-group-text bg-light border-end-0">
+                    <i class="fa-solid fa-search text-muted small"></i>
+                </span>
+                <input type="text" id="chat-search-input" class="form-control form-control-sm bg-light border-start-0 ps-0"
+                       placeholder="Tìm kiếm hội thoại...">
+            </div>
+        </div>
+
+        @* Conversation list — scroll paging *@
+        <div class="chat-conv-list" id="chat-conv-list">
+            @* Items injected by JS *@
+        </div>
+
+        @* Loading spinner *@
+        <div class="chat-loading text-center py-2" id="chat-loading" style="display:none;">
+            <div class="spinner-border spinner-border-sm text-secondary" role="status"></div>
+        </div>
+
+        @* End-of-list sentinel (IntersectionObserver target) *@
+        <div id="chat-conv-sentinel"></div>
+
+        @* Empty state *@
+        <div class="chat-empty text-center text-muted py-3 small" id="chat-empty" style="display:none;">
+            <i class="fa-regular fa-comment-dots d-block fs-4 mb-1"></i>Chưa có hội thoại nào
+        </div>
+    </div>
+</div>

@@ -39,11 +39,20 @@ public class ConversationAppService : LearningBffAppService
         _chatHubContext = chatHubContext;
     }
 
-    public async Task<PagedResultDto<ConversationDto>> GetConversationsAsync(GetConversationsInput input)
+    public async Task<ConversationPagedResultDto> GetConversationsAsync(GetConversationsInput input)
     {
         var userId = CurrentUser.GetId();
-        var query = (await _conversationRepository.GetQueryableAsync())
+        var baseQuery = (await _conversationRepository.GetQueryableAsync())
             .Where(c => c.Participants.Any(p => p.UserId == userId && p.LeftAt == null));
+
+        var totalUnreadCount = await baseQuery.SumAsync(c => c.Messages.Count(m =>
+            m.SenderId != userId &&
+            m.Id > (c.Participants
+                .Where(p => p.UserId == userId && p.LeftAt == null)
+                .Select(p => p.LastReadMessageId)
+                .FirstOrDefault() ?? 0)));
+
+        var query = baseQuery;
 
         if (input.Type.HasValue)
         {
@@ -65,10 +74,16 @@ public class ConversationAppService : LearningBffAppService
                 Title = c.Title,
                 Type = c.Type,
                 SubjectId = c.SubjectId,
-                AvatarUrl = c.AvatarUrl
+                AvatarUrl = c.AvatarUrl,
+                UnreadCount = c.Messages.Count(m =>
+                    m.SenderId != userId &&
+                    m.Id > (c.Participants
+                        .Where(p => p.UserId == userId && p.LeftAt == null)
+                        .Select(p => p.LastReadMessageId)
+                        .FirstOrDefault() ?? 0))
             }).ToListAsync();
 
-        return new PagedResultDto<ConversationDto>(totalCount, conversations);
+        return new ConversationPagedResultDto(totalCount, conversations, totalUnreadCount);
     }
 
     public async Task<ConversationDetailDto> GetConversationDetailAsync(long conversationId)

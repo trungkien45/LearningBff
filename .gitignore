@@ -277,3 +277,4 @@ postgres-data
 # Lesson image uploads (local storage)
 lesson_img/*
 !lesson_img/.gitkeep
+/chia_8_anh
