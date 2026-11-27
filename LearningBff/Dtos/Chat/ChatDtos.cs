@@ -14,6 +14,17 @@ public class ConversationDto : EntityDto<long>
     public int UnreadCount { get; set; }
 }
 
+public class ConversationPagedResultDto : PagedResultDto<ConversationDto>
+{
+    public int TotalUnreadCount { get; set; }
+
+    public ConversationPagedResultDto(long totalCount, IReadOnlyList<ConversationDto> items, int totalUnreadCount)
+        : base(totalCount, items)
+    {
+        TotalUnreadCount = totalUnreadCount;
+    }
+}
+
 public class ConversationDetailDto : ConversationDto
 {
     public List<ConversationParticipantDto> Participants { get; set; } = new();
