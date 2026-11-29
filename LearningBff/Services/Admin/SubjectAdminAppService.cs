@@ -123,7 +123,7 @@ public class SubjectAdminAppService : LearningBffAppService
                 subject.Teachers.AddRange(teachers);
             }
 
-            await SyncSubjectConversationTeachersAsync(subject.Id, previousTeacherIds, teachers.Select(t => t.Id).ToHashSet());
+            await SyncSubjectConversationTeachersAsync(subject, previousTeacherIds, teachers.Select(t => t.Id).ToHashSet());
         }
 
         await _subjectRepository.UpdateAsync(subject, autoSave: true);
@@ -150,19 +150,23 @@ public class SubjectAdminAppService : LearningBffAppService
         }
 
         await _subjectRepository.UpdateAsync(subject, autoSave: true);
-        await SyncSubjectConversationTeachersAsync(subject.Id, previousTeacherIds, teachers.Select(t => t.Id).ToHashSet());
+        await SyncSubjectConversationTeachersAsync(subject, previousTeacherIds, teachers.Select(t => t.Id).ToHashSet());
     }
 
-    private async Task SyncSubjectConversationTeachersAsync(long subjectId, HashSet<Guid> previousTeacherIds, HashSet<Guid> currentTeacherIds)
+    private async Task SyncSubjectConversationTeachersAsync(Subject subject, HashSet<Guid> previousTeacherIds, HashSet<Guid> currentTeacherIds)
     {
         var conversation = await (await _conversationRepository.GetQueryableAsync())
-            .Where(c => c.SubjectId == subjectId && c.Type == TypeConversation.Group)
+            .Where(c => c.SubjectId == subject.Id && c.Type == TypeConversation.Group)
             .FirstOrDefaultAsync();
         if (conversation == null)
         {
             return;
         }
-
+        if (conversation.Title != subject.Name)
+        {
+            conversation.Title = subject.Name;
+            await _conversationRepository.UpdateAsync(conversation);
+        }
         var participants = await _conversationParticipantRepository.GetListAsync(p => p.ConversationId == conversation.Id);
         var now = DateTime.UtcNow;
 
@@ -180,6 +184,7 @@ public class SubjectAdminAppService : LearningBffAppService
                 await _conversationParticipantRepository.InsertAsync(new ConversationParticipant
                 {
                     ConversationId = conversation.Id,
+                    TitleDisplay = conversation.Title,
                     UserId = teacherId,
                     Role = Role.Teacher,
                     JoinedAt = now

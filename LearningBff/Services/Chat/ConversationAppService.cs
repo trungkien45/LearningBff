@@ -171,6 +171,7 @@ public class ConversationAppService : LearningBffAppService
         var participants = allMemberIds.Select(userId => new ConversationParticipant
         {
             ConversationId = conversation.Id,
+            TitleDisplay = input.Title.Trim(),
             UserId = userId,
             Role = currentUserId == userId ? Role.Admin : Role.User,
             JoinedAt = DateTime.UtcNow
@@ -225,6 +226,7 @@ public class ConversationAppService : LearningBffAppService
             var participants = participantIds.Select(userId => new ConversationParticipant
             {
                 ConversationId = conversation.Id,
+                TitleDisplay = subject.Name,
                 UserId = userId,
                 Role = teacherIds.Contains(userId) ? Role.Teacher : Role.User,
                 JoinedAt = DateTime.UtcNow
@@ -240,6 +242,7 @@ public class ConversationAppService : LearningBffAppService
                 await _participantRepository.InsertAsync(new ConversationParticipant
                 {
                     ConversationId = conversation.Id,
+                    TitleDisplay = subject.Name,
                     UserId = currentUserId,
                     Role = teacherIds.Contains(currentUserId) ? Role.Teacher : Role.User,
                     JoinedAt = DateTime.UtcNow
@@ -303,6 +306,7 @@ public class ConversationAppService : LearningBffAppService
         var newParticipant = new ConversationParticipant
         {
             ConversationId = conversationId,
+            TitleDisplay = conversation.Title,
             UserId = userId,
             Role = Role.User,
             JoinedAt = DateTime.UtcNow
