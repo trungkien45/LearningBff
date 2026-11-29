@@ -246,7 +246,8 @@ public class MessageAppService : LearningBffAppService
             {
                 throw new UserFriendlyException("Không thể tạo cuộc trò chuyện với chính mình.");
             }
-
+            var targetUser = await _userRepository.FirstOrDefaultAsync(u => u.Id == targetUserId);
+            var currentUser = await _userRepository.FirstOrDefaultAsync(u => u.Id == currentUserId);
             var targetUserExists = await (await _userRepository.GetQueryableAsync())
                 .AnyAsync(x => x.Id == targetUserId);
             if (!targetUserExists)
@@ -286,14 +287,16 @@ public class MessageAppService : LearningBffAppService
                     ConversationId = newConv.Id,
                     UserId = currentUserId,
                     Role = Role.User,
-                    JoinedAt = DateTime.UtcNow
+                    JoinedAt = DateTime.UtcNow,
+                    TitleDisplay = targetUser != null ? $"{targetUser.UserName}".Trim() : string.Empty
                 },
                 new()
                 {
                     ConversationId = newConv.Id,
                     UserId = targetUserId,
                     Role = Role.User,
-                    JoinedAt = DateTime.UtcNow
+                    JoinedAt = DateTime.UtcNow,
+                    TitleDisplay = currentUser != null ? $"{currentUser.UserName}".Trim() : string.Empty
                 }
             };
             await _participantRepository.InsertManyAsync(participants, autoSave: true);
