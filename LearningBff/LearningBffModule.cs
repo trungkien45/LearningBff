@@ -297,7 +297,7 @@ public class LearningBffModule : AbpModule
                 bundle =>
                 {
                     bundle.AddFiles("/global-styles-v3.css");
-                    bundle.AddFiles("/chat-sidebar.css");
+                    bundle.AddFiles("/chat-widget.css");
                 }
             );
 
@@ -306,8 +306,7 @@ public class LearningBffModule : AbpModule
                 bundle =>
                 {
                     bundle.AddFiles("/global-scripts-v2.js");
-                    bundle.AddFiles("/chat-window.js");
-                    bundle.AddFiles("/chat-sidebar.js");
+                    bundle.AddFiles("/chat-widget.js");
                     if (hostingEnvironment.IsDevelopment())
                     {
                         bundle.AddFiles("/dev-login-helper.js");

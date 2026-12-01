@@ -2,14 +2,23 @@
   "version": "1.0.0",
   "name": "my-app",
   "private": true,
+  "scripts": {
+    "build:chat": "esbuild ClientApp/chat-widget.jsx --bundle --outfile=wwwroot/chat-widget.js --minify",
+    "watch:chat": "esbuild ClientApp/chat-widget.jsx --bundle --outfile=wwwroot/chat-widget.js --watch"
+  },
   "dependencies": {
     "@abp/aspnetcore.mvc.ui.theme.basic": "~10.6.0",
-    "@abp/signalr": "~10.6.0"
+    "@abp/signalr": "~10.6.0",
+    "@chatscope/chat-ui-kit-react": "^2.1.1",
+    "@chatscope/chat-ui-kit-styles": "^1.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "resolutions": {
     "jquery": "3.7.1"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "eslint": "^10.12.0"
   }
 }

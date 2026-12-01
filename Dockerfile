@@ -18,6 +18,7 @@ RUN dotnet restore LearningBff/LearningBff.csproj
 COPY . .
 WORKDIR /src/LearningBff
 
+RUN npm ci && npm run build:chat
 RUN abp install-libs
 
 RUN dotnet publish LearningBff.csproj \

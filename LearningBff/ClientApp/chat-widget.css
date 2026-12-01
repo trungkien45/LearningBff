@@ -1,0 +1,107 @@
+.lbff-chat-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 0;
+  z-index: 1050;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  font-family: inherit;
+}
+
+.lbff-chat-sidebar {
+  width: 320px;
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.14);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.lbff-chat-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #0d6efd;
+  color: #fff;
+  cursor: pointer;
+  user-select: none;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.lbff-chat-sidebar-header:hover {
+  background: #0b5ed7;
+}
+
+.lbff-chat-sidebar-body {
+  height: 440px;
+  display: flex;
+  flex-direction: column;
+}
+
+.lbff-chat-window {
+  width: 340px;
+  height: 440px;
+  background: #fff;
+  border: 1px solid #dee2e6;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
+  overflow: hidden;
+}
+
+.lbff-chat-close-btn {
+  background: transparent;
+  border: none;
+  color: #6c757d;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+}
+
+.lbff-chat-close-btn:hover {
+  color: #212529;
+}
+
+.lbff-unread-pill {
+  background: #dc3545;
+  color: #fff;
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.lbff-chat-sidebar .cs-main-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.lbff-chat-sidebar .cs-main-container > .cs-sidebar.cs-sidebar--right,
+.lbff-chat-sidebar .cs-sidebar {
+  width: 100% !important;
+  max-width: 100% !important;
+  flex-basis: 100% !important;
+  flex: 1 1 100% !important;
+  align-items: stretch !important;
+}
+
+.lbff-chat-sidebar .cs-search {
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box;
+  margin: 0 !important;
+  flex-shrink: 0;
+}
+
+.lbff-chat-sidebar .cs-search__input {
+  width: 100% !important;
+  flex: 1 1 auto !important;
+  box-sizing: border-box;
+}
