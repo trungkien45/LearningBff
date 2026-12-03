@@ -5,7 +5,7 @@ WORKDIR /src
 RUN apt-get update && apt-get install -y curl && \
     curl -fsSL https://deb.nodesource.com/setup_24.x | bash - && \
     apt-get install -y nodejs && \
-    dotnet tool install -g Volo.Abp.Cli && \
+    dotnet tool install -g Volo.Abp.Cli --version 8.3.4 && \
     rm -rf /var/lib/apt/lists/*
 
 ENV PATH="${PATH}:/root/.dotnet/tools"
@@ -19,7 +19,7 @@ COPY . .
 WORKDIR /src/LearningBff
 
 RUN npm ci && npm run build:chat
-RUN abp install-libs
+RUN DOTNET_ROLL_FORWARD=Major abp install-libs
 
 RUN dotnet publish LearningBff.csproj \
     --configuration Release \

@@ -6,7 +6,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.OpenApi;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using LearningBff.BackgroundWorkers;
+using LearningBff.Components.ChatSidebar;
 using LearningBff.Data;
+using Volo.Abp.Ui.LayoutHooks;
 using LearningBff.Localization;
 using LearningBff.Menus;
 using LearningBff.Permissions;
@@ -206,6 +208,7 @@ public class LearningBffModule : AbpModule
         ConfigureMultiTenancy();
         ConfigureUrls(configuration);
         ConfigureBundles(hostingEnvironment);
+        ConfigureChatLayout();
         ConfigureHealthChecks(context);
         ConfigureSwagger(context.Services);
         ConfigureAutoApiControllers();
@@ -297,7 +300,6 @@ public class LearningBffModule : AbpModule
                 bundle =>
                 {
                     bundle.AddFiles("/global-styles-v3.css");
-                    bundle.AddFiles("/chat-widget.css");
                 }
             );
 
@@ -306,12 +308,22 @@ public class LearningBffModule : AbpModule
                 bundle =>
                 {
                     bundle.AddFiles("/global-scripts-v2.js");
-                    bundle.AddFiles("/chat-widget.js");
                     if (hostingEnvironment.IsDevelopment())
                     {
                         bundle.AddFiles("/dev-login-helper.js");
                     }
                 }
+            );
+        });
+    }
+
+    private void ConfigureChatLayout()
+    {
+        Configure<AbpLayoutHookOptions>(options =>
+        {
+            options.Add(
+                LayoutHooks.Body.Last,
+                typeof(ChatSidebarViewComponent)
             );
         });
     }
