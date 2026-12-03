@@ -29,6 +29,12 @@ function abpRequest(options) {
   });
 }
 
+function getConversationTypeLabel(type) {
+  if (type === 2 || String(type).toLowerCase() === "group") return "Nhóm";
+  if (type === 1 || String(type).toLowerCase() === "private") return "Cá nhân";
+  return "Hội thoại";
+}
+
 function ChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -210,7 +216,7 @@ function ChatWidget() {
               <ConversationHeader>
                 <ConversationHeader.Content
                   userName={activeConv.title || activeConv.titleDisplay || "Hội thoại"}
-                  info={loadingMsgs ? "Đang tải..." : "Đang hoạt động"}
+                  info={`${getConversationTypeLabel(activeConv.type)} · ${loadingMsgs ? "Đang tải..." : "Đang hoạt động"}`}
                 />
                 <ConversationHeader.Actions>
                   <button
@@ -276,7 +282,7 @@ function ChatWidget() {
                     <Conversation
                       key={conv.id}
                       name={conv.title || conv.titleDisplay || "Hội thoại"}
-                      info={conv.lastMessage || ""}
+                      info={`${getConversationTypeLabel(conv.type)}${conv.lastMessage ? ` · ${conv.lastMessage}` : ""}`}
                       unreadCnt={conv.unreadCount || 0}
                       active={activeConv?.id === conv.id}
                       onClick={() => handleSelectConversation(conv)}

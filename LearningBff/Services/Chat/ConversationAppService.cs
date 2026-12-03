@@ -61,7 +61,10 @@ public class ConversationAppService : LearningBffAppService
 
         if (!input.Filter.IsNullOrWhiteSpace())
         {
-            query = query.Where(c => c.Title.Contains(input.Filter));
+            query = query.Where(c => c.Participants
+                .Where(p => p.UserId == userId && p.LeftAt == null)
+                .Select(p => p.TitleDisplay)
+                .FirstOrDefault()!.Contains(input.Filter));
         }
 
         var totalCount = await query.CountAsync();
@@ -71,7 +74,10 @@ public class ConversationAppService : LearningBffAppService
             .Select(c => new ConversationDto
             {
                 Id = c.Id,
-                Title = c.Title,
+                Title = c.Participants
+                    .Where(p => p.UserId == userId && p.LeftAt == null)
+                    .Select(p => p.TitleDisplay)
+                    .FirstOrDefault() ?? c.Title,
                 Type = c.Type,
                 SubjectId = c.SubjectId,
                 AvatarUrl = c.AvatarUrl,
@@ -97,7 +103,10 @@ public class ConversationAppService : LearningBffAppService
         var result = await query.Select(c => new ConversationDetailDto
         {
             Id = c.Id,
-            Title = c.Title,
+            Title = c.Participants
+                .Where(p => p.UserId == userId && p.LeftAt == null)
+                .Select(p => p.TitleDisplay)
+                .FirstOrDefault() ?? c.Title,
             Type = c.Type,
             SubjectId = c.SubjectId,
             AvatarUrl = c.AvatarUrl,
