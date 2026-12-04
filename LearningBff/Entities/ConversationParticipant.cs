@@ -14,6 +14,7 @@ public class ConversationParticipant : FullAuditedAggregateRoot<long>
     public DateTime? JoinedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LeftAt { get; set; }
     public bool IsMuted { get; set; }
+    public bool IsHide {get;set;}
     public long? LastReadMessageId { get; set; }
 }
 
