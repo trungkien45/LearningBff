@@ -66,7 +66,13 @@ public class ConversationAppService : LearningBffAppService
                 .Select(p => p.TitleDisplay)
                 .FirstOrDefault()!.Contains(input.Filter));
         }
-
+        else
+        {
+            query = query.Where(q => q.Participants
+                .Where(p => p.UserId == userId && p.LeftAt == null)
+                .FirstOrDefault().IsHide == false);
+        }
+        query = query.OrderByDescending(c => c.LastModificationTime);
         var totalCount = await query.CountAsync();
         var conversations = await query
             .Skip(input.SkipCount)
@@ -492,6 +498,22 @@ public class ConversationAppService : LearningBffAppService
 
         targetParticipant.Role = role;
         await _participantRepository.UpdateAsync(targetParticipant, autoSave: true);
+    }
+
+    public async Task<bool> ToggleHideConversationAsync(long conversationId)
+    {
+        var userId = CurrentUser.GetId();
+        var participant = await (await _participantRepository.GetQueryableAsync())
+            .FirstOrDefaultAsync(p => p.ConversationId == conversationId && p.UserId == userId && p.LeftAt == null);
+
+        if (participant == null)
+        {
+            throw new EntityNotFoundException(typeof(ConversationParticipant), conversationId);
+        }
+
+        participant.IsHide = !participant.IsHide;
+        await _participantRepository.UpdateAsync(participant, autoSave: true);
+        return participant.IsHide;
     }
 
     #region Private Helper Methods
