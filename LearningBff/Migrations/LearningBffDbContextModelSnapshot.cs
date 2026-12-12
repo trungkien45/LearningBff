@@ -285,6 +285,9 @@ namespace LearningBff.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("IsDeleted");
 
+                    b.Property<bool>("IsHide")
+                        .HasColumnType("boolean");
+
                     b.Property<bool>("IsMuted")
                         .HasColumnType("boolean");
 
