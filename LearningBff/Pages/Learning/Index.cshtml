@@ -491,6 +491,7 @@
             </div>
         </div>
         <p class="text-muted mb-4">Bạn sắp hủy đăng ký môn <strong id="unenrollSubjectName"></strong>. Bạn có thể đăng ký lại từ trang danh mục môn học.</p>
+        <p class="text-muted small mb-4"><i class="fas fa-info-circle text-info me-1"></i> Lưu ý: Bạn sẽ tự động bị xóa khỏi nhóm thảo luận của môn học này.</p>
         <form method="post" id="unenrollForm" asp-page-handler="Unregister">
             @Html.AntiForgeryToken()
             <input type="hidden" id="unenrollSubjectId" name="subjectId" value="0" />
