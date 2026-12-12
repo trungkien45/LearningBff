@@ -80,6 +80,10 @@ public class ConversationAppService : LearningBffAppService
             .Select(c => new ConversationDto
             {
                 Id = c.Id,
+                TargetUserId = c.Type == TypeConversation.Private
+                    ? c.Participants.Where(p => p.UserId != userId && p.LeftAt == null)
+                        .Select(p => (Guid?)p.UserId).FirstOrDefault()
+                    : null,
                 Title = c.Participants
                     .Where(p => p.UserId == userId && p.LeftAt == null)
                     .Select(p => p.TitleDisplay)
@@ -124,6 +128,10 @@ public class ConversationAppService : LearningBffAppService
         var result = await query.Select(c => new ConversationDetailDto
         {
             Id = c.Id,
+            TargetUserId = c.Type == TypeConversation.Private
+                ? c.Participants.Where(p => p.UserId != userId && p.LeftAt == null)
+                    .Select(p => (Guid?)p.UserId).FirstOrDefault()
+                : null,
             Title = c.Participants
                 .Where(p => p.UserId == userId && p.LeftAt == null)
                 .Select(p => p.TitleDisplay)
@@ -206,7 +214,13 @@ public class ConversationAppService : LearningBffAppService
             new ConversationParticipant { ConversationId = conversation.Id, UserId = currentUserId, Role = Role.User, JoinedAt = DateTime.UtcNow, TitleDisplay = target.UserName ?? "" },
             new ConversationParticipant { ConversationId = conversation.Id, UserId = targetUserId, Role = Role.User, JoinedAt = DateTime.UtcNow, TitleDisplay = current.UserName ?? "" }
         }, autoSave: true);
-        return new ConversationDto { Id = conversation.Id, Title = target.UserName ?? "Hội thoại", Type = conversation.Type };
+        return new ConversationDto
+        {
+            Id = conversation.Id,
+            TargetUserId = targetUserId,
+            Title = target.UserName ?? "Hội thoại",
+            Type = conversation.Type
+        };
     }
 
     public async Task<ConversationDto> CreateGroupConversationAsync(CreateGroupConversationInput input)

@@ -5,6 +5,7 @@ namespace LearningBff.Dtos.Chat;
 
 public class ConversationDto : EntityDto<long>
 {
+    public Guid? TargetUserId { get; set; }
     public long? SubjectId { get; set; }
     public string? SubjectName { get; set; }
     public string Title { get; set; } = string.Empty;
