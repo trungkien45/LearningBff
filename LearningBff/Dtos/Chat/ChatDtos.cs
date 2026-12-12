@@ -43,6 +43,13 @@ public class ConversationParticipantDto : EntityDto<long>
     public long? LastReadMessageId { get; set; }
 }
 
+public class ChatUserDto
+{
+    public Guid Id { get; set; }
+    public string UserName { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+}
+
 public class MessageDto : EntityDto<long>
 {
     public long ConversationId { get; set; }

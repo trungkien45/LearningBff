@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@chatscope/chat-ui-kit-styles/dist/default/styles.min.css";
 import "./chat-widget.css";
@@ -13,7 +13,11 @@ import {
   MessageList,
   Message,
   MessageInput,
+  MessageSeparator,
+  Avatar,
 } from "@chatscope/chat-ui-kit-react";
+
+const PAGE_SIZE = 50;
 
 function abpRequest(options) {
   if (window.abp && window.abp.ajax) {
@@ -25,8 +29,13 @@ function abpRequest(options) {
     body: options.data,
   }).then((res) => {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (res.status === 204) return null;
     return res.json();
   });
+}
+
+function sameId(a, b) {
+  return a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
 }
 
 function getConversationTypeLabel(type) {
@@ -35,20 +44,163 @@ function getConversationTypeLabel(type) {
   return "Hội thoại";
 }
 
+function conversationTitle(conv) {
+  return conv?.title || conv?.titleDisplay || "Hội thoại";
+}
+
+function senderName(msg) {
+  return msg?.senderFullName || msg?.senderUserName || msg?.senderName || "";
+}
+
+function isRecall(msg) {
+  return msg?.messageType === 3 || String(msg?.messageType).toLowerCase() === "recall";
+}
+
+function isSystem(msg) {
+  return msg?.messageType === 2 || String(msg?.messageType).toLowerCase() === "system";
+}
+
+function lastMessagePreview(conv) {
+  const last = conv?.lastMessage;
+  if (!last) return "";
+  if (typeof last === "string") return last;
+  if (isRecall(last)) return "Tin nhắn đã được thu hồi";
+  if (last.attachments?.length && !last.content) return "[Tệp đính kèm]";
+  return last.content || "";
+}
+
+function formatTime(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+}
+
+function formatDateLabel(value) {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  const sameDay = (a, b) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  if (sameDay(date, today)) return "Hôm nay";
+  if (sameDay(date, yesterday)) return "Hôm qua";
+  return date.toLocaleDateString("vi-VN");
+}
+
+function formatFileSize(bytes) {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function initials(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function messageBody(msg) {
+  if (isRecall(msg)) return "Tin nhắn đã được thu hồi";
+  return msg?.content || "";
+}
+
 function ChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [conversations, setConversations] = useState([]);
+  const [totalUnread, setTotalUnread] = useState(0);
   const [loadingConvs, setLoadingConvs] = useState(false);
   const [activeConv, setActiveConv] = useState(null);
   const [messages, setMessages] = useState([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [typingUsers, setTypingUsers] = useState([]);
+  const [hasMoreConversations, setHasMoreConversations] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
+  const [userResults, setUserResults] = useState([]);
+  const [showNewChat, setShowNewChat] = useState(false);
+  const [groupTitle, setGroupTitle] = useState("");
+  const [groupMembers, setGroupMembers] = useState([]);
+  const [replyMessage, setReplyMessage] = useState(null);
 
   const hubRef = useRef(null);
   const activeConvRef = useRef(null);
+  const hasMoreRef = useRef(false);
+  const loadingMoreRef = useRef(false);
+  const readyForMoreRef = useRef(false);
+  const messagesRef = useRef([]);
   activeConvRef.current = activeConv;
+  hasMoreRef.current = hasMore;
+  loadingMoreRef.current = loadingMore;
+  messagesRef.current = messages;
 
   const currentUserId = window.abp?.currentUser?.id || null;
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const joinConversation = useCallback((convId) => {
+    const conn = hubRef.current;
+    if (!conn || !convId || conn.state !== "Connected") return;
+    conn.invoke("JoinConversation", convId).catch(() => {});
+  }, []);
+
+  const markAsRead = useCallback((conversationId, lastReadMessageId) => {
+    if (!conversationId || !lastReadMessageId) return;
+    abpRequest({
+      url: `/api/app/message/mark-as-read?conversationId=${conversationId}&lastReadMessageId=${lastReadMessageId}`,
+      type: "POST",
+      abpHandleError: false,
+    }).catch(() => {});
+  }, []);
+
+  const applyIncomingMessage = useCallback(
+    (msg) => {
+      if (!msg) return;
+      const currentActive = activeConvRef.current;
+      const isCurrent = currentActive && sameId(msg.conversationId, currentActive.id);
+      const isMine = sameId(msg.senderId, currentUserId);
+
+      if (isCurrent) {
+        setMessages((prev) => {
+          if (msg.id && prev.some((m) => sameId(m.id, msg.id))) return prev;
+          return [...prev, msg];
+        });
+        if (msg.id) markAsRead(msg.conversationId, msg.id);
+      }
+
+      setConversations((prev) => {
+        const idx = prev.findIndex((c) => sameId(c.id, msg.conversationId));
+        if (idx === -1) return prev;
+        const updated = {
+          ...prev[idx],
+          lastMessage: msg,
+          unreadCount: isCurrent || isMine ? 0 : (prev[idx].unreadCount || 0) + 1,
+        };
+        return [updated, ...prev.filter((_, i) => i !== idx)];
+      });
+
+      if (!isCurrent && !isMine) {
+        setTotalUnread((count) => count + 1);
+      }
+    },
+    [markAsRead, currentUserId]
+  );
 
   useEffect(() => {
     if (!window.signalR?.HubConnectionBuilder) return;
@@ -58,51 +210,57 @@ function ChatWidget() {
       .withAutomaticReconnect()
       .build();
 
-    connection.on("ReceiveMessage", (msg) => {
-      if (!msg) return;
-      const currentActive = activeConvRef.current;
-
-      if (currentActive && msg.conversationId === currentActive.id) {
-        setMessages((prev) => {
-          if (msg.id && prev.some((m) => m.id === msg.id)) return prev;
-          return [...prev, msg];
-        });
-      }
-
-      setConversations((prev) =>
-        prev.map((c) => {
-          if (c.id !== msg.conversationId) return c;
-          const isCurrent = currentActive && currentActive.id === c.id;
-          return {
-            ...c,
-            lastMessage: msg.content || c.lastMessage,
-            unreadCount: isCurrent ? 0 : (c.unreadCount || 0) + 1,
-          };
-        })
-      );
+    connection.on("ReceiveMessage", applyIncomingMessage);
+    connection.on("NewConversationMessage", applyIncomingMessage);
+    connection.on("UserTyping", (event) => {
+      if (!sameId(event?.conversationId, activeConvRef.current?.id) || sameId(event?.userId, currentUserId)) return;
+      setTypingUsers((prev) => event.isTyping
+        ? [...new Set([...prev, event.userName || "Thành viên"])]
+        : prev.filter((name) => name !== (event.userName || "Thành viên")));
+    });
+    connection.on("MessageRecalled", (event) => {
+      setMessages((prev) => prev.map((message) => sameId(message.id, event?.messageId) ? { ...message, messageType: 3 } : message));
+      setConversations((prev) => prev.map((conv) => sameId(conv.id, event?.conversationId) && sameId(conv.lastMessage?.id, event?.messageId)
+        ? { ...conv, lastMessage: { ...conv.lastMessage, messageType: 3 } } : conv));
     });
 
-    connection.start().catch(() => {});
+    const start = () =>
+      connection
+        .start()
+        .then(() => {
+          const convId = activeConvRef.current?.id;
+          if (convId) joinConversation(convId);
+        })
+        .catch(() => {});
+
+    connection.onreconnected(() => {
+      const convId = activeConvRef.current?.id;
+      if (convId) joinConversation(convId);
+    });
+
+    start();
     hubRef.current = connection;
 
     return () => {
+      connection.off("ReceiveMessage", applyIncomingMessage);
+      connection.off("NewConversationMessage", applyIncomingMessage);
       connection.stop().catch(() => {});
       hubRef.current = null;
     };
-  }, []);
+  }, [applyIncomingMessage, joinConversation]);
 
   useEffect(() => {
     const conn = hubRef.current;
     const convId = activeConv?.id;
-    if (!conn || !convId || conn.state !== "Connected") return;
+    if (!conn || !convId) return;
 
-    conn.invoke("JoinConversation", convId).catch(() => {});
+    joinConversation(convId);
     return () => {
       if (conn.state === "Connected") {
         conn.invoke("LeaveConversation", convId).catch(() => {});
       }
     };
-  }, [activeConv?.id]);
+  }, [activeConv?.id, joinConversation]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -114,8 +272,8 @@ function ChatWidget() {
       skipCount: "0",
       maxResultCount: "30",
     });
-    if (searchQuery.trim()) {
-      params.append("filter", searchQuery.trim());
+    if (debouncedSearch.trim()) {
+      params.append("filter", debouncedSearch.trim());
     }
 
     abpRequest({
@@ -126,9 +284,14 @@ function ChatWidget() {
       .then((result) => {
         if (cancelled) return;
         setConversations(result?.items || []);
+        setHasMoreConversations((result?.items || []).length === 30 && (result?.items || []).length < (result?.totalCount || 0));
+        setTotalUnread(result?.totalUnreadCount ?? 0);
       })
       .catch(() => {
-        if (!cancelled) setConversations([]);
+        if (!cancelled) {
+          setConversations([]);
+          setTotalUnread(0);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoadingConvs(false);
@@ -137,75 +300,216 @@ function ChatWidget() {
     return () => {
       cancelled = true;
     };
-  }, [isOpen, searchQuery]);
+  }, [isOpen, debouncedSearch]);
+
+  useEffect(() => {
+    if (!showNewChat || userSearch.trim().length < 2) { setUserResults([]); return; }
+    let cancelled = false;
+    const timer = setTimeout(() => abpRequest({ url: `/api/app/conversation/search-users?filter=${encodeURIComponent(userSearch.trim())}&maxResultCount=20`, type: "GET", abpHandleError: false })
+      .then((users) => { if (!cancelled) setUserResults(users || []); })
+      .catch(() => { if (!cancelled) setUserResults([]); }), 250);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [showNewChat, userSearch]);
+
+  const startPrivateChat = async (user) => {
+    try {
+      const conv = await abpRequest({ url: `/api/app/conversation/start-private-conversation?targetUserId=${user.id}`, type: "POST", abpHandleError: true });
+      setConversations((prev) => [conv, ...prev.filter((c) => !sameId(c.id, conv.id))]);
+      setShowNewChat(false); setUserSearch(""); handleSelectConversation(conv);
+    } catch { setChatError("Không thể mở cuộc trò chuyện."); }
+  };
+
+  const createGroup = async () => {
+    if (!groupTitle.trim() || groupMembers.length === 0) { setChatError("Nhập tên nhóm và chọn ít nhất một thành viên."); return; }
+    try {
+      const conv = await abpRequest({ url: "/api/app/conversation/group-conversation", type: "POST", contentType: "application/json", data: JSON.stringify({ title: groupTitle.trim(), memberIds: groupMembers.map((u) => u.id) }), abpHandleError: true });
+      setConversations((prev) => [conv, ...prev.filter((c) => !sameId(c.id, conv.id))]);
+      setGroupTitle(""); setGroupMembers([]); setShowNewChat(false); handleSelectConversation(conv);
+    } catch { setChatError("Không thể tạo nhóm chat."); }
+  };
+
+  const loadMoreConversations = () => {
+    if (loadingConvs || !hasMoreConversations) return;
+    setLoadingConvs(true);
+    abpRequest({ url: `/api/app/conversation/conversations?skipCount=${conversations.length}&maxResultCount=30${debouncedSearch.trim() ? `&filter=${encodeURIComponent(debouncedSearch.trim())}` : ""}`, type: "GET", abpHandleError: false })
+      .then((result) => {
+        const more = result?.items || [];
+        setConversations((prev) => [...prev, ...more.filter((item) => !prev.some((existing) => sameId(existing.id, item.id)))]);
+        setHasMoreConversations(more.length === 30 && conversations.length + more.length < (result?.totalCount || 0));
+      })
+      .catch(() => setChatError("Không tải thêm được hội thoại."))
+      .finally(() => setLoadingConvs(false));
+  };
+
+  const loadMessages = useCallback(
+    (conv, { beforeMessageId } = {}) => {
+      const isOlder = Boolean(beforeMessageId);
+      if (isOlder) {
+        if (loadingMoreRef.current || !hasMoreRef.current) return;
+        loadingMoreRef.current = true;
+        setLoadingMore(true);
+      } else {
+        setLoadingMsgs(true);
+      }
+
+      const params = new URLSearchParams({
+        conversationId: String(conv.id),
+        skipCount: "0",
+        maxResultCount: String(PAGE_SIZE),
+      });
+      if (beforeMessageId) {
+        params.append("beforeMessageId", String(beforeMessageId));
+      }
+
+      abpRequest({
+        url: `/api/app/message/messages?${params.toString()}`,
+        type: "GET",
+        abpHandleError: false,
+      })
+        .then((result) => {
+          const items = (result?.items || []).slice().reverse();
+          const total = result?.totalCount || 0;
+
+          if (isOlder) {
+            setMessages((prev) => {
+              const existing = new Set(prev.map((m) => String(m.id)));
+              const older = items.filter((m) => !existing.has(String(m.id)));
+              return [...older, ...prev];
+            });
+            setHasMore(items.length >= PAGE_SIZE && items.length < total);
+          } else {
+            setMessages(items);
+            setHasMore(items.length < total);
+            readyForMoreRef.current = false;
+            window.setTimeout(() => {
+              readyForMoreRef.current = true;
+            }, 400);
+            const newest = items[items.length - 1];
+            if (newest?.id) markAsRead(conv.id, newest.id);
+          }
+        })
+        .catch(() => {
+          if (!isOlder) setMessages([]);
+        })
+        .finally(() => {
+          if (isOlder) {
+            loadingMoreRef.current = false;
+            setLoadingMore(false);
+          } else {
+            setLoadingMsgs(false);
+          }
+        });
+    },
+    [markAsRead]
+  );
 
   const handleSelectConversation = (conv) => {
     setActiveConv(conv);
+    setTypingUsers([]);
     setConversations((prev) =>
-      prev.map((c) => (c.id === conv.id ? { ...c, unreadCount: 0 } : c))
+      prev.map((c) => (sameId(c.id, conv.id) ? { ...c, unreadCount: 0 } : c))
     );
+    setTotalUnread((count) => Math.max(0, count - (conv.unreadCount || 0)));
+    setHasMore(false);
+    readyForMoreRef.current = false;
+    loadMessages(conv);
+  };
 
-    setLoadingMsgs(true);
-    const params = new URLSearchParams({
-      conversationId: String(conv.id),
-      skipCount: "0",
-      maxResultCount: "50",
-    });
-
-    abpRequest({
-      url: `/api/app/message/messages?${params.toString()}`,
-      type: "GET",
-      abpHandleError: false,
-    })
-      .then((result) => {
-        const items = (result?.items || []).slice().reverse();
-        setMessages(items);
-      })
-      .catch(() => {
-        setMessages([]);
-      })
-      .finally(() => {
-        setLoadingMsgs(false);
-      });
+  const handleLoadOlder = () => {
+    const conv = activeConvRef.current;
+    const first = messagesRef.current[0];
+    if (!conv || !first || !readyForMoreRef.current) return;
+    loadMessages(conv, { beforeMessageId: first.id });
   };
 
   const handleSend = (text) => {
     const content = text.trim();
-    if (!activeConv || !content) return;
-
-    abpRequest({
-      url: "/api/app/message/send-message",
-      type: "POST",
-      contentType: "application/json",
-      data: JSON.stringify({
-        conversationId: activeConv.id,
-        content,
-      }),
-      abpHandleError: true,
-    }).then((msg) => {
-      if (msg) {
-        setMessages((prev) => {
-          if (msg.id && prev.some((m) => m.id === msg.id)) return prev;
-          return [...prev, msg];
-        });
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now(),
-            content,
-            senderId: currentUserId,
-            senderName: "Me",
-          },
-        ]);
-      }
-      setConversations((prev) =>
-        prev.map((c) => (c.id === activeConv.id ? { ...c, lastMessage: content } : c))
-      );
-    });
+    if (!activeConv || (!content && !selectedFiles.length) || sending) return;
+    setSending(true); setChatError("");
+    const data = new FormData();
+    data.append("ConversationId", activeConv.id);
+    data.append("Content", content);
+    if (replyMessage?.id) data.append("ReplyToMessageId", replyMessage.id);
+    selectedFiles.forEach((file) => data.append("Files", file));
+    const token = document.querySelector('meta[name="RequestVerificationToken"]')?.content;
+    fetch("/api/app/message/send-message", { method: "POST", body: data, headers: token ? { RequestVerificationToken: token } : undefined, credentials: "same-origin" })
+      .then(async (response) => { if (!response.ok) throw new Error(`Gửi tin nhắn thất bại (${response.status}).`); return response.status === 204 ? null : response.json(); })
+      .then((msg) => { if (msg) applyIncomingMessage(msg); setSelectedFiles([]); setReplyMessage(null); })
+      .catch((error) => setChatError(error.message || "Không gửi được tin nhắn."))
+      .finally(() => setSending(false));
   };
 
-  const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  const handleTyping = (value) => {
+    const conn = hubRef.current;
+    if (activeConv && conn?.state === "Connected") conn.invoke("Typing", activeConv.id, Boolean(value)).catch(() => {});
+  };
+
+  const renderMessages = () => {
+    const nodes = [];
+    let lastDate = "";
+
+    messages.forEach((msg, idx) => {
+      const dateLabel = formatDateLabel(msg.creationTime);
+      if (dateLabel && dateLabel !== lastDate) {
+        nodes.push(
+          <MessageSeparator key={`sep-${dateLabel}-${msg.id || idx}`}>{dateLabel}</MessageSeparator>
+        );
+        lastDate = dateLabel;
+      }
+
+      if (isSystem(msg)) {
+        nodes.push(
+          <MessageSeparator key={msg.id || `sys-${idx}`}>{msg.content || ""}</MessageSeparator>
+        );
+        return;
+      }
+
+      const mine = sameId(msg.senderId, currentUserId);
+      nodes.push(
+        <Message
+          key={msg.id || idx}
+          model={{
+            message: messageBody(msg),
+            sentTime: formatTime(msg.creationTime),
+            sender: senderName(msg),
+            direction: mine ? "outgoing" : "incoming",
+            position: "single",
+            type: isRecall(msg) ? "custom" : "text",
+          }}
+        >
+          {!mine && (
+            <Avatar name={senderName(msg) || "?"}>{initials(senderName(msg) || conversationTitle(activeConv))}</Avatar>
+          )}
+          {isRecall(msg) && (
+            <Message.CustomContent>
+              <em className="lbff-msg-recalled">Tin nhắn đã được thu hồi</em>
+            </Message.CustomContent>
+          )}
+          {msg.attachments?.length > 0 && !isRecall(msg) && (
+            <Message.Footer>
+              <div className="lbff-msg-attachments">
+                {msg.attachments.map((file) => (
+                  <a
+                    key={file.id}
+                    href={file.fileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="lbff-msg-file"
+                  >
+                    {file.fileName}
+                    {file.fileSize ? ` (${formatFileSize(file.fileSize)})` : ""}
+                  </a>
+                ))}
+              </div>
+            </Message.Footer>
+          )}
+          {!isRecall(msg) && <Message.Footer><div className="lbff-message-actions"><button type="button" onClick={() => setReplyMessage(msg)}>Trả lời</button>{mine && <button type="button" onClick={() => abpRequest({ url: `/api/app/message/recall-message?messageId=${msg.id}`, type: "POST", abpHandleError: true }).then(() => setMessages((prev) => prev.map((item) => sameId(item.id, msg.id) ? { ...item, messageType: 3 } : item))).catch(() => setChatError("Không thu hồi được tin nhắn."))}>Thu hồi</button>}</div></Message.Footer>}
+        </Message>
+      );
+    });
+
+    return nodes;
+  };
 
   return (
     <div className="lbff-chat-dock">
@@ -214,11 +518,14 @@ function ChatWidget() {
           <MainContainer>
             <ChatContainer>
               <ConversationHeader>
+                {activeConv.avatarUrl && <Avatar src={activeConv.avatarUrl} name={conversationTitle(activeConv)} />}
                 <ConversationHeader.Content
-                  userName={activeConv.title || activeConv.titleDisplay || "Hội thoại"}
-                  info={`${getConversationTypeLabel(activeConv.type)} · ${loadingMsgs ? "Đang tải..." : "Đang hoạt động"}`}
+                  userName={conversationTitle(activeConv)}
+                  info={`${getConversationTypeLabel(activeConv.type)}${loadingMsgs ? " · Đang tải..." : ""}`}
                 />
                 <ConversationHeader.Actions>
+                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation?conversationId=${activeConv.id}`, type: "POST", abpHandleError: true }).catch(() => setChatError("Không cập nhật được thông báo."))}>Tắt/bật thông báo</button>
+                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-hide-conversation?conversationId=${activeConv.id}`, type: "POST", abpHandleError: true }).then(() => { setActiveConv(null); setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id))); }).catch(() => setChatError("Không ẩn được hội thoại."))}>Ẩn</button>
                   <button
                     type="button"
                     className="lbff-chat-close-btn"
@@ -229,26 +536,30 @@ function ChatWidget() {
                   </button>
                 </ConversationHeader.Actions>
               </ConversationHeader>
-              <MessageList loading={loadingMsgs}>
-                {messages.map((msg, idx) => (
-                  <Message
-                    key={msg.id || idx}
-                    model={{
-                      message: msg.content || "",
-                      sender: msg.senderName || "",
-                      direction:
-                        currentUserId && msg.senderId === currentUserId
-                          ? "outgoing"
-                          : "incoming",
-                    }}
-                  />
-                ))}
+              <MessageList
+                loading={loadingMsgs}
+                loadingMore={loadingMore}
+                onYReachStart={handleLoadOlder}
+                autoScrollToBottom
+                autoScrollToBottomOnMount
+              >
+                {!loadingMsgs && messages.length === 0 && (
+                  <div className="lbff-chat-empty">Chưa có tin nhắn nào</div>
+                )}
+                {typingUsers.length > 0 && <div className="lbff-chat-typing">{typingUsers.join(", ")} đang nhập…</div>}
+                {renderMessages()}
               </MessageList>
+              {replyMessage && <div className="lbff-chat-replying">Đang trả lời: {replyMessage.content || "Tệp đính kèm"}<button type="button" onClick={() => setReplyMessage(null)}>×</button></div>}
+              {chatError && <div className="lbff-chat-error" role="alert">{chatError}</div>}
+              {selectedFiles.length > 0 && <div className="lbff-chat-selected-files">{selectedFiles.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}<button type="button" onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== index))}>×</button></span>)}</div>}
               <MessageInput
-                placeholder="Nhập tin nhắn..."
+                placeholder={sending ? "Đang gửi..." : "Nhập tin nhắn..."}
                 onSend={handleSend}
+                onChange={handleTyping}
                 attachButton={false}
+                disabled={sending}
               />
+              <label className="lbff-chat-attach">Đính kèm<input type="file" multiple onChange={(event) => { setSelectedFiles((prev) => [...prev, ...Array.from(event.target.files || [])]); event.target.value = ""; }} /></label>
             </ChatContainer>
           </MainContainer>
         </div>
@@ -269,6 +580,8 @@ function ChatWidget() {
 
         {isOpen && (
           <div className="lbff-chat-sidebar-body">
+            <div className="lbff-chat-new-actions"><button type="button" onClick={() => setShowNewChat((v) => !v)}>Tin nhắn mới / Tạo nhóm</button></div>
+            {showNewChat && <div className="lbff-chat-new-panel"><input placeholder="Tìm người dùng (tên hoặc tài khoản)" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} />{userResults.map((user) => <div className="lbff-chat-user-result" key={user.id}><span>{user.displayName || user.userName}</span><button type="button" onClick={() => startPrivateChat(user)}>Chat riêng</button><button type="button" onClick={() => setGroupMembers((prev) => prev.some((x) => sameId(x.id, user.id)) ? prev : [...prev, user])}>Thêm nhóm</button></div>)}<input placeholder="Tên nhóm" value={groupTitle} onChange={(e) => setGroupTitle(e.target.value)} /><div>Thành viên: {groupMembers.map((u) => u.displayName || u.userName).join(", ") || "chưa chọn"}</div><button type="button" onClick={createGroup}>Tạo nhóm</button></div>}
             <MainContainer>
               <Sidebar position="right" style={{ width: "100%", maxWidth: "100%" }}>
                 <Search
@@ -278,16 +591,27 @@ function ChatWidget() {
                   onClearClick={() => setSearchQuery("")}
                 />
                 <ConversationList loading={loadingConvs}>
+                  {!loadingConvs && conversations.length === 0 && (
+                    <div className="lbff-chat-empty">Không có hội thoại</div>
+                  )}
                   {conversations.map((conv) => (
                     <Conversation
                       key={conv.id}
-                      name={conv.title || conv.titleDisplay || "Hội thoại"}
-                      info={`${getConversationTypeLabel(conv.type)}${conv.lastMessage ? ` · ${conv.lastMessage}` : ""}`}
+                      name={conversationTitle(conv)}
+                      lastSenderName=""
+                      info={lastMessagePreview(conv) || getConversationTypeLabel(conv.type)}
                       unreadCnt={conv.unreadCount || 0}
-                      active={activeConv?.id === conv.id}
+                      active={sameId(activeConv?.id, conv.id)}
                       onClick={() => handleSelectConversation(conv)}
-                    />
+                    >
+                      {conv.avatarUrl ? (
+                        <Avatar src={conv.avatarUrl} name={conversationTitle(conv)} />
+                      ) : (
+                        <Avatar name={conversationTitle(conv)}>{initials(conversationTitle(conv))}</Avatar>
+                      )}
+                    </Conversation>
                   ))}
+                  {hasMoreConversations && <button type="button" className="lbff-chat-load-more" onClick={loadMoreConversations}>Tải thêm hội thoại</button>}
                 </ConversationList>
               </Sidebar>
             </MainContainer>

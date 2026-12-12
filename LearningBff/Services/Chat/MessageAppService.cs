@@ -46,6 +46,12 @@ public class MessageAppService : LearningBffAppService
         var participants = await _participantRepository.GetQueryableAsync();
         var conversationMessages = messages.Where(m => m.ConversationId == input.ConversationId &&
             participants.Any(p => p.ConversationId == m.ConversationId && p.UserId == currentUserId && p.LeftAt == null));
+
+        if (input.BeforeMessageId.HasValue && input.BeforeMessageId.Value > 0)
+        {
+            conversationMessages = conversationMessages.Where(m => m.Id < input.BeforeMessageId.Value);
+        }
+
         var totalCount = await conversationMessages.CountAsync();
         var query = conversationMessages.OrderByDescending(m => m.CreationTime).Select(m => new MessageDto
                     {
@@ -59,7 +65,32 @@ public class MessageAppService : LearningBffAppService
                         ReplyToMessageId = m.ReplyToMessageId,
                         CreationTime = m.CreationTime
                     });
-        var pagedMessages = await query.Skip(input.SkipCount).Take(input.MaxResultCount).ToListAsync();
+        var skipCount = input.BeforeMessageId.HasValue ? 0 : input.SkipCount;
+        var pagedMessages = await query.Skip(skipCount).Take(input.MaxResultCount).ToListAsync();
+
+        if (pagedMessages.Count > 0)
+        {
+            var messageIds = pagedMessages.Select(m => m.Id).ToList();
+            var attachments = await (await _attachmentRepository.GetQueryableAsync())
+                .Where(a => messageIds.Contains(a.MessageId))
+                .Select(a => new MessageAttachmentDto
+                {
+                    Id = a.Id,
+                    MessageId = a.MessageId,
+                    FileUrl = $"/api/chat/attachments/{a.Id}",
+                    FileType = a.FileType,
+                    FileName = a.FileName,
+                    FileSize = a.FileSize,
+                    ContentType = a.ContentType
+                })
+                .ToListAsync();
+
+            foreach (var message in pagedMessages)
+            {
+                message.Attachments = attachments.Where(a => a.MessageId == message.Id).ToList();
+            }
+        }
+
         return new PagedResultDto<MessageDto>(totalCount, pagedMessages);
     }
 
@@ -347,5 +378,7 @@ public class MessageAppService : LearningBffAppService
         }
         message.MessageType = MessageType.Recall;
         await _messageRepository.UpdateAsync(message, autoSave: true);
+        await _chatHubContext.Clients.Group($"conversation-{message.ConversationId}")
+            .SendAsync("MessageRecalled", new { MessageId = message.Id, ConversationId = message.ConversationId });
     }
 }
