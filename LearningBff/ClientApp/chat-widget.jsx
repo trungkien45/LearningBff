@@ -135,6 +135,17 @@ function ChatWidget() {
   const [groupTitle, setGroupTitle] = useState("");
   const [groupMembers, setGroupMembers] = useState([]);
   const [replyMessage, setReplyMessage] = useState(null);
+  const [showParticipantsDialog, setShowParticipantsDialog] = useState(false);
+  const [conversationDetail, setConversationDetail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [showAddMemberDialog, setShowAddMemberDialog] = useState(false);
+  const [addMemberSearch, setAddMemberSearch] = useState("");
+  const [addMemberResults, setAddMemberResults] = useState([]);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+
+  useEffect(() => {
+    conversationDetailRef.current = conversationDetail;
+  }, [conversationDetail]);
 
   const hubRef = useRef(null);
   const activeConvRef = useRef(null);
@@ -142,10 +153,12 @@ function ChatWidget() {
   const loadingMoreRef = useRef(false);
   const readyForMoreRef = useRef(false);
   const messagesRef = useRef([]);
+  const conversationDetailRef = useRef(null);
   activeConvRef.current = activeConv;
   hasMoreRef.current = hasMore;
   loadingMoreRef.current = loadingMore;
   messagesRef.current = messages;
+  conversationDetailRef.current = conversationDetail;
 
   const currentUserId = window.abp?.currentUser?.id || null;
 
@@ -212,17 +225,37 @@ function ChatWidget() {
 
     connection.on("ReceiveMessage", applyIncomingMessage);
     connection.on("NewConversationMessage", applyIncomingMessage);
-    connection.on("UserTyping", (event) => {
+    const handleUserTyping = (event) => {
       if (!sameId(event?.conversationId, activeConvRef.current?.id) || sameId(event?.userId, currentUserId)) return;
       setTypingUsers((prev) => event.isTyping
         ? [...new Set([...prev, event.userName || "Thành viên"])]
         : prev.filter((name) => name !== (event.userName || "Thành viên")));
-    });
-    connection.on("MessageRecalled", (event) => {
+    };
+    const handleMessageRecalled = (event) => {
       setMessages((prev) => prev.map((message) => sameId(message.id, event?.messageId) ? { ...message, messageType: 3 } : message));
       setConversations((prev) => prev.map((conv) => sameId(conv.id, event?.conversationId) && sameId(conv.lastMessage?.id, event?.messageId)
         ? { ...conv, lastMessage: { ...conv.lastMessage, messageType: 3 } } : conv));
-    });
+    };
+    const handleUserLeftConversation = (event) => {
+      const currentActive = activeConvRef.current;
+
+      if (sameId(event?.conversationId, currentActive?.id) && sameId(event?.userId, currentUserId)) {
+        // Current user was removed from conversation (e.g., after unregistering subject)
+        setActiveConv(null);
+        setConversations((prev) => prev.filter((c) => !sameId(c.id, event?.conversationId)));
+        setShowParticipantsDialog(false);
+        setConversationDetail(null);
+      }
+      if (sameId(event?.conversationId, currentActive?.id) && !sameId(event?.userId, currentUserId)) {
+        setConversationDetail((detail) => detail ? {
+          ...detail,
+          participants: (detail.participants || []).filter((participant) => !sameId(participant.userId, event?.userId)),
+        } : detail);
+      }
+    };
+    connection.on("UserTyping", handleUserTyping);
+    connection.on("MessageRecalled", handleMessageRecalled);
+    connection.on("UserLeftConversation", handleUserLeftConversation);
 
     const start = () =>
       connection
@@ -244,6 +277,9 @@ function ChatWidget() {
     return () => {
       connection.off("ReceiveMessage", applyIncomingMessage);
       connection.off("NewConversationMessage", applyIncomingMessage);
+      connection.off("UserTyping", handleUserTyping);
+      connection.off("MessageRecalled", handleMessageRecalled);
+      connection.off("UserLeftConversation", handleUserLeftConversation);
       connection.stop().catch(() => {});
       hubRef.current = null;
     };
@@ -301,6 +337,39 @@ function ChatWidget() {
       cancelled = true;
     };
   }, [isOpen, debouncedSearch]);
+
+  // Listen for custom event to open subject chat
+  useEffect(() => {
+    const handleOpenSubjectChat = (event) => {
+      const conversation = event.detail;
+      if (!conversation) return;
+
+      // Open sidebar if not open
+      setIsOpen(true);
+
+      // Add conversation to list if not exists
+      setConversations((prev) => {
+        const exists = prev.some((c) => sameId(c.id, conversation.id));
+        if (exists) {
+          // Move to top
+          return [conversation, ...prev.filter((c) => !sameId(c.id, conversation.id))];
+        }
+        return [conversation, ...prev];
+      });
+
+      // Select the conversation
+      setActiveConv(conversation);
+      setTypingUsers([]);
+      setHasMore(false);
+      readyForMoreRef.current = false;
+      loadMessages(conversation);
+    };
+
+    window.addEventListener("openSubjectChat", handleOpenSubjectChat);
+    return () => {
+      window.removeEventListener("openSubjectChat", handleOpenSubjectChat);
+    };
+  }, [loadMessages]);
 
   useEffect(() => {
     if (!showNewChat || userSearch.trim().length < 2) { setUserResults([]); return; }
@@ -444,6 +513,116 @@ function ChatWidget() {
     if (activeConv && conn?.state === "Connected") conn.invoke("Typing", activeConv.id, Boolean(value)).catch(() => {});
   };
 
+  const loadConversationDetail = async (convId) => {
+    setLoadingDetail(true);
+    try {
+      const detail = await abpRequest({
+        url: `/api/app/conversation/conversation-detail?id=${convId}`,
+        type: "GET",
+        abpHandleError: true,
+      });
+      setConversationDetail(detail);
+    } catch (error) {
+      setChatError("Không tải được thông tin cuộc trò chuyện.");
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  const handleOpenParticipants = () => {
+    if (!activeConv) return;
+    setShowParticipantsDialog(true);
+    loadConversationDetail(activeConv.id);
+  };
+
+  const handleAddMember = async (userId) => {
+    if (!activeConv) return;
+    try {
+      await abpRequest({
+        url: `/api/app/conversation/add-member?conversationId=${activeConv.id}&userId=${userId}`,
+        type: "POST",
+        abpHandleError: true,
+      });
+      loadConversationDetail(activeConv.id);
+      setAddMemberSearch("");
+      setAddMemberResults([]);
+    } catch (error) {
+      setChatError("Không thêm được thành viên.");
+    }
+  };
+
+  const handleRemoveMember = async (userId) => {
+    if (!activeConv) return;
+    try {
+      await abpRequest({
+        url: `/api/app/conversation/remove-member?conversationId=${activeConv.id}&userId=${userId}`,
+        type: "POST",
+        abpHandleError: true,
+      });
+      loadConversationDetail(activeConv.id);
+    } catch (error) {
+      setChatError("Không xóa được thành viên.");
+    }
+  };
+
+  const handleSetRole = async (userId, role) => {
+    if (!activeConv) return;
+    try {
+      await abpRequest({
+        url: `/api/app/conversation/set-role?conversationId=${activeConv.id}&userId=${userId}&role=${role}`,
+        type: "POST",
+        abpHandleError: true,
+      });
+      loadConversationDetail(activeConv.id);
+    } catch (error) {
+      setChatError("Không thay đổi được vai trò.");
+    }
+  };
+
+  const handleLeaveConversation = async () => {
+    if (!activeConv) return;
+    try {
+      await abpRequest({
+        url: `/api/app/conversation/leave-conversation?conversationId=${activeConv.id}`,
+        type: "POST",
+        abpHandleError: true,
+      });
+      setActiveConv(null);
+      setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id)));
+      setShowLeaveConfirm(false);
+      setShowParticipantsDialog(false);
+    } catch (error) {
+      setChatError("Không rời được cuộc trò chuyện.");
+    }
+  };
+
+  useEffect(() => {
+    if (!showAddMemberDialog || addMemberSearch.trim().length < 2) {
+      setAddMemberResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(
+      () =>
+        abpRequest({
+          url: `/api/app/conversation/search-users?filter=${encodeURIComponent(addMemberSearch.trim())}&maxResultCount=20`,
+          type: "GET",
+          abpHandleError: false,
+        })
+          .then((users) => {
+            if (!cancelled) setAddMemberResults(users || []);
+          })
+          .catch(() => {
+            if (!cancelled) setAddMemberResults([]);
+          }),
+      250
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [showAddMemberDialog, addMemberSearch]);
+
   const renderMessages = () => {
     const nodes = [];
     let lastDate = "";
@@ -524,6 +703,11 @@ function ChatWidget() {
                   info={`${getConversationTypeLabel(activeConv.type)}${loadingMsgs ? " · Đang tải..." : ""}`}
                 />
                 <ConversationHeader.Actions>
+                  {activeConv.type !== 1 && String(activeConv.type).toLowerCase() !== "private" && (
+                    <button type="button" className="lbff-chat-action" onClick={handleOpenParticipants}>
+                      Thành viên
+                    </button>
+                  )}
                   <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation?conversationId=${activeConv.id}`, type: "POST", abpHandleError: true }).catch(() => setChatError("Không cập nhật được thông báo."))}>Tắt/bật thông báo</button>
                   <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-hide-conversation?conversationId=${activeConv.id}`, type: "POST", abpHandleError: true }).then(() => { setActiveConv(null); setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id))); }).catch(() => setChatError("Không ẩn được hội thoại."))}>Ẩn</button>
                   <button
@@ -618,6 +802,140 @@ function ChatWidget() {
           </div>
         )}
       </div>
+
+      {/* Participants Dialog */}
+      {showParticipantsDialog && (
+        <div className="lbff-dialog-overlay" onClick={() => setShowParticipantsDialog(false)}>
+          <div className="lbff-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="lbff-dialog-header">
+              <h3>Thành viên ({conversationDetail?.participants?.length || 0})</h3>
+              <button type="button" className="lbff-dialog-close" onClick={() => setShowParticipantsDialog(false)}>
+                ×
+              </button>
+            </div>
+            <div className="lbff-dialog-body">
+              {loadingDetail ? (
+                <div className="lbff-dialog-loading">Đang tải...</div>
+              ) : (
+                <div className="lbff-participants-list">
+                  {conversationDetail?.participants?.map((p) => (
+                    <div key={p.id} className="lbff-participant-item">
+                      <div className="lbff-participant-info">
+                        <Avatar name={p.userFullName || p.userName}>{initials(p.userFullName || p.userName)}</Avatar>
+                        <div>
+                          <div className="lbff-participant-name">{p.userFullName || p.userName}</div>
+                          <div className="lbff-participant-role">
+                            {p.role === 1 || String(p.role).toLowerCase() === "admin"
+                              ? "Admin"
+                              : p.role === 2 || String(p.role).toLowerCase() === "teacher"
+                              ? "Giáo viên"
+                              : "Thành viên"}
+                          </div>
+                        </div>
+                      </div>
+                      {sameId(p.userId, currentUserId) ? (
+                        <button
+                          type="button"
+                          className="lbff-participant-action lbff-danger"
+                          onClick={() => setShowLeaveConfirm(true)}
+                        >
+                          Rời nhóm
+                        </button>
+                      ) : (
+                        <div className="lbff-participant-actions">
+                          <select
+                            value={p.role}
+                            onChange={(e) => handleSetRole(p.userId, e.target.value)}
+                            className="lbff-role-select"
+                          >
+                            <option value="0">Thành viên</option>
+                            <option value="1">Admin</option>
+                          </select>
+                          <button
+                            type="button"
+                            className="lbff-participant-action lbff-danger"
+                            onClick={() => handleRemoveMember(p.userId)}
+                          >
+                            Xóa
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="lbff-dialog-footer">
+              <button type="button" className="lbff-dialog-btn" onClick={() => setShowAddMemberDialog(true)}>
+                Thêm thành viên
+              </button>
+              <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowParticipantsDialog(false)}>
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add Member Dialog */}
+      {showAddMemberDialog && (
+        <div className="lbff-dialog-overlay" onClick={() => setShowAddMemberDialog(false)}>
+          <div className="lbff-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="lbff-dialog-header">
+              <h3>Thêm thành viên</h3>
+              <button type="button" className="lbff-dialog-close" onClick={() => setShowAddMemberDialog(false)}>
+                ×
+              </button>
+            </div>
+            <div className="lbff-dialog-body">
+              <input
+                type="text"
+                placeholder="Tìm người dùng (tên hoặc tài khoản)"
+                value={addMemberSearch}
+                onChange={(e) => setAddMemberSearch(e.target.value)}
+                className="lbff-dialog-input"
+              />
+              <div className="lbff-user-results">
+                {addMemberResults.map((user) => (
+                  <div key={user.id} className="lbff-user-result">
+                    <span>{user.displayName || user.userName}</span>
+                    <button type="button" className="lbff-user-result-btn" onClick={() => handleAddMember(user.id)}>
+                      Thêm
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="lbff-dialog-footer">
+              <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowAddMemberDialog(false)}>
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Leave Confirm Dialog */}
+      {showLeaveConfirm && (
+        <div className="lbff-dialog-overlay" onClick={() => setShowLeaveConfirm(false)}>
+          <div className="lbff-dialog lbff-confirm" onClick={(e) => e.stopPropagation()}>
+            <div className="lbff-dialog-header">
+              <h3>Xác nhận rời nhóm</h3>
+            </div>
+            <div className="lbff-dialog-body">
+              <p>Bạn có chắc muốn rời khỏi cuộc trò chuyện này không?</p>
+            </div>
+            <div className="lbff-dialog-footer">
+              <button type="button" className="lbff-dialog-btn lbff-danger" onClick={handleLeaveConversation}>
+                Rời nhóm
+              </button>
+              <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowLeaveConfirm(false)}>
+                Hủy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

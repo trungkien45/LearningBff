@@ -166,3 +166,208 @@
 .lbff-message-actions { display: flex; gap: 6px; }
 .lbff-message-actions button, .lbff-chat-replying button { border: 0; background: transparent; color: #0d6efd; font-size: 11px; cursor: pointer; }
 .lbff-chat-replying { padding: 4px 8px; background: #eef5ff; font-size: 12px; }
+
+/* Dialog Styles */
+.lbff-dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+}
+
+.lbff-dialog {
+  background: #fff;
+  border-radius: 8px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  width: 90%;
+  max-width: 450px;
+  max-height: 80vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.lbff-dialog-confirm {
+  max-width: 350px;
+}
+
+.lbff-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid #dee2e6;
+}
+
+.lbff-dialog-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.lbff-dialog-close {
+  background: transparent;
+  border: none;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: #6c757d;
+  padding: 0 4px;
+}
+
+.lbff-dialog-close:hover {
+  color: #212529;
+}
+
+.lbff-dialog-body {
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.lbff-dialog-loading {
+  text-align: center;
+  color: #6c757d;
+  padding: 20px;
+}
+
+.lbff-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid #dee2e6;
+}
+
+.lbff-dialog-btn {
+  padding: 6px 12px;
+  border: 1px solid #0d6efd;
+  border-radius: 4px;
+  background: #0d6efd;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.lbff-dialog-btn:hover {
+  background: #0b5ed7;
+}
+
+.lbff-dialog-btn.lbff-secondary {
+  background: #fff;
+  color: #0d6efd;
+}
+
+.lbff-dialog-btn.lbff-secondary:hover {
+  background: #f8f9fa;
+}
+
+.lbff-dialog-btn.lbff-danger {
+  background: #dc3545;
+  border-color: #dc3545;
+}
+
+.lbff-dialog-btn.lbff-danger:hover {
+  background: #b02a37;
+}
+
+.lbff-dialog-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  box-sizing: border-box;
+  font-size: 13px;
+}
+
+.lbff-dialog-input:focus {
+  outline: none;
+  border-color: #0d6efd;
+  box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.25);
+}
+
+/* Participants List */
+.lbff-participants-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lbff-participant-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px;
+  border: 1px solid #dee2e6;
+  border-radius: 6px;
+}
+
+.lbff-participant-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lbff-participant-name {
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.lbff-participant-role {
+  font-size: 11px;
+  color: #6c757d;
+}
+
+.lbff-participant-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lbff-role-select {
+  padding: 4px 6px;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.lbff-participant-action {
+  padding: 4px 8px;
+  border: 1px solid #dc3545;
+  border-radius: 4px;
+  background: #dc3545;
+  color: #fff;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.lbff-participant-action.lbff-danger:hover {
+  background: #b02a37;
+}
+
+/* User Results */
+.lbff-user-results {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lbff-user-result-btn {
+  padding: 4px 8px;
+  border: 1px solid #0d6efd;
+  border-radius: 4px;
+  background: #0d6efd;
+  color: #fff;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.lbff-user-result-btn:hover {
+  background: #0b5ed7;
+}

@@ -247,7 +247,7 @@
                                         <a href="/Learning?subjectId=@s.Id" class="btn btn-primary flex-grow-1 fw-bold shadow-sm">
                                             <i class="fas fa-play-circle me-1"></i> Vào học ngay
                                         </a>
-                                        <form method="post" asp-page-handler="Unregister" onsubmit="return confirm('Bạn có chắc chắn muốn hủy đăng ký môn học này?');">
+                                        <form method="post" asp-page-handler="Unregister" onsubmit="return confirm('Bạn có chắc chắn muốn hủy đăng ký môn học này?\n\nLưu ý: Bạn sẽ tự động bị xóa khỏi nhóm thảo luận của môn học này.');">
                                             <input type="hidden" name="subjectId" value="@s.Id" />
                                             <button type="submit" class="btn btn-outline-danger" title="Hủy đăng ký">
                                                 <i class="fas fa-times"></i>

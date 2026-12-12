@@ -53,26 +53,44 @@ public class MessageAppService : LearningBffAppService
         }
 
         var totalCount = await conversationMessages.CountAsync();
-        var query = conversationMessages.OrderByDescending(m => m.CreationTime).Select(m => new MessageDto
-                    {
-                        Id = m.Id,
-                        ConversationId = m.ConversationId,
-                        SenderId = m.SenderId,
-                        SenderUserName = m.User!.UserName,
-                        SenderFullName = $"{m.User.Surname} {m.User.Name}".Trim(),
-                        Content = m.Content,
-                        MessageType = m.MessageType,
-                        ReplyToMessageId = m.ReplyToMessageId,
-                        CreationTime = m.CreationTime
-                    });
+        var query = conversationMessages.OrderByDescending(m => m.CreationTime);
         var skipCount = input.BeforeMessageId.HasValue ? 0 : input.SkipCount;
-        var pagedMessages = await query.Skip(skipCount).Take(input.MaxResultCount).ToListAsync();
+        var messageEntities = await query.Skip(skipCount).Take(input.MaxResultCount).ToListAsync();
+        var pagedMessages = messageEntities.Select(m => new MessageDto
+        {
+            Id = m.Id,
+            ConversationId = m.ConversationId,
+            SenderId = m.SenderId,
+            SenderUserName = m.User?.UserName ?? string.Empty,
+            SenderFullName = m.User != null ? $"{m.User.Surname} {m.User.Name}".Trim() : null,
+            Content = m.Content,
+            MessageType = m.MessageType,
+            ReplyToMessageId = m.ReplyToMessageId,
+            CreationTime = m.CreationTime
+        }).ToList();
 
         if (pagedMessages.Count > 0)
         {
             var messageIds = pagedMessages.Select(m => m.Id).ToList();
+            var replyIds = pagedMessages.Where(m => m.ReplyToMessageId.HasValue)
+                .Select(m => m.ReplyToMessageId!.Value).Distinct().ToList();
+            var relatedIds = messageIds.Concat(replyIds).Distinct().ToList();
+            var relatedMessages = await messages
+                .Where(m => relatedIds.Contains(m.Id))
+                .Select(m => new MessageDto
+                {
+                    Id = m.Id,
+                    ConversationId = m.ConversationId,
+                    SenderId = m.SenderId,
+                    SenderUserName = m.User != null ? m.User.UserName ?? string.Empty : string.Empty,
+                    SenderFullName = m.User != null ? $"{m.User.Surname} {m.User.Name}".Trim() : null,
+                    Content = m.Content,
+                    MessageType = m.MessageType,
+                    ReplyToMessageId = m.ReplyToMessageId,
+                    CreationTime = m.CreationTime
+                }).ToListAsync();
             var attachments = await (await _attachmentRepository.GetQueryableAsync())
-                .Where(a => messageIds.Contains(a.MessageId))
+                .Where(a => relatedIds.Contains(a.MessageId))
                 .Select(a => new MessageAttachmentDto
                 {
                     Id = a.Id,
@@ -88,6 +106,15 @@ public class MessageAppService : LearningBffAppService
             foreach (var message in pagedMessages)
             {
                 message.Attachments = attachments.Where(a => a.MessageId == message.Id).ToList();
+                if (message.ReplyToMessageId.HasValue)
+                {
+                    message.ReplyToMessage = relatedMessages.FirstOrDefault(m => m.Id == message.ReplyToMessageId.Value);
+                    if (message.ReplyToMessage != null)
+                    {
+                        message.ReplyToMessage.Attachments = attachments
+                            .Where(a => a.MessageId == message.ReplyToMessage.Id).ToList();
+                    }
+                }
             }
         }
 

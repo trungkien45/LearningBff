@@ -411,6 +411,45 @@ public class ConversationAppService : LearningBffAppService
 
         targetParticipant.LeftAt = DateTime.UtcNow;
         await _participantRepository.UpdateAsync(targetParticipant, autoSave: true);
+
+        var targetUser = await _userRepository.FirstOrDefaultAsync(u => u.Id == userId);
+        var displayName = !string.IsNullOrWhiteSpace(targetUser?.UserName)
+            ? targetUser.UserName!
+            : "Thành viên";
+        var systemContent = $"{displayName} đã bị gỡ khỏi cuộc trò chuyện.";
+        var systemMessage = new Message
+        {
+            ConversationId = conversationId,
+            SenderId = currentUserId,
+            Content = systemContent,
+            MessageType = MessageType.System
+        };
+        await _messageRepository.InsertAsync(systemMessage, autoSave: true);
+
+        var groupName = $"conversation-{conversationId}";
+        await _chatHubContext.Clients.Group(groupName).SendAsync("ReceiveMessage", new MessageDto
+        {
+            Id = systemMessage.Id,
+            ConversationId = conversationId,
+            SenderId = currentUserId,
+            SenderUserName = CurrentUser.UserName ?? string.Empty,
+            SenderFullName = GetCurrentDisplayName(),
+            Content = systemContent,
+            MessageType = MessageType.System,
+            CreationTime = systemMessage.CreationTime
+        });
+        await _chatHubContext.Clients.Group(groupName).SendAsync("UserLeftConversation", new
+        {
+            ConversationId = conversationId,
+            UserId = userId,
+            UserName = targetUser?.UserName
+        });
+        await _chatHubContext.Clients.User(userId.ToString()).SendAsync("UserLeftConversation", new
+        {
+            ConversationId = conversationId,
+            UserId = userId,
+            UserName = targetUser?.UserName
+        });
     }
 
     public async Task LeaveConversationAsync(long conversationId)
