@@ -92,7 +92,22 @@ public class ConversationAppService : LearningBffAppService
                     m.Id > (c.Participants
                         .Where(p => p.UserId == userId && p.LeftAt == null)
                         .Select(p => p.LastReadMessageId)
-                        .FirstOrDefault() ?? 0))
+                        .FirstOrDefault() ?? 0)),
+                LastMessage = c.Messages
+                    .OrderByDescending(m => m.CreationTime)
+                    .Select(m => new MessageDto
+                    {
+                        Id = m.Id,
+                        ConversationId = m.ConversationId,
+                        SenderId = m.SenderId,
+                        SenderUserName = m.User != null ? m.User.UserName : string.Empty,
+                        SenderFullName = m.User != null ? $"{m.User.Surname} {m.User.Name}".Trim() : null,
+                        Content = m.Content,
+                        MessageType = m.MessageType,
+                        ReplyToMessageId = m.ReplyToMessageId,
+                        CreationTime = m.CreationTime
+                    })
+                    .FirstOrDefault()
             }).ToListAsync();
 
         return new ConversationPagedResultDto(totalCount, conversations, totalUnreadCount);
@@ -153,6 +168,45 @@ public class ConversationAppService : LearningBffAppService
         }
 
         return result;
+    }
+
+    public async Task<List<ChatUserDto>> SearchUsersAsync(string? filter, int maxResultCount = 20)
+    {
+        if (filter.IsNullOrWhiteSpace() || filter.Trim().Length < 2) return new List<ChatUserDto>();
+        var term = filter.Trim();
+        var currentUserId = CurrentUser.GetId();
+        return await (await _userRepository.GetQueryableAsync())
+            .Where(u => u.Id != currentUserId && (u.UserName!.Contains(term) || u.Name!.Contains(term) || u.Surname!.Contains(term)))
+            .OrderBy(u => u.UserName)
+            .Take(Math.Clamp(maxResultCount, 1, 50))
+            .Select(u => new ChatUserDto { Id = u.Id, UserName = u.UserName!, DisplayName = ((u.Name ?? "") + " " + (u.Surname ?? "")).Trim() })
+            .ToListAsync();
+    }
+
+    public async Task<ConversationDto> StartPrivateConversationAsync(Guid targetUserId)
+    {
+        var currentUserId = CurrentUser.GetId();
+        if (targetUserId == Guid.Empty || targetUserId == currentUserId || !await _userRepository.AnyAsync(u => u.Id == targetUserId))
+            throw new UserFriendlyException("Người dùng không hợp lệ.");
+
+        var parts = await _participantRepository.GetQueryableAsync();
+        var conversations = await _conversationRepository.GetQueryableAsync();
+        var existingId = await (from c in conversations
+            where c.Type == TypeConversation.Private
+            where parts.Any(p => p.ConversationId == c.Id && p.UserId == currentUserId && p.LeftAt == null)
+                && parts.Any(p => p.ConversationId == c.Id && p.UserId == targetUserId && p.LeftAt == null)
+            select c.Id).FirstOrDefaultAsync();
+        if (existingId > 0) return await GetConversationDetailAsync(existingId);
+
+        var target = await _userRepository.GetAsync(targetUserId);
+        var current = await _userRepository.GetAsync(currentUserId);
+        var conversation = new Conversation { Type = TypeConversation.Private };
+        await _conversationRepository.InsertAsync(conversation, autoSave: true);
+        await _participantRepository.InsertManyAsync(new[] {
+            new ConversationParticipant { ConversationId = conversation.Id, UserId = currentUserId, Role = Role.User, JoinedAt = DateTime.UtcNow, TitleDisplay = target.UserName ?? "" },
+            new ConversationParticipant { ConversationId = conversation.Id, UserId = targetUserId, Role = Role.User, JoinedAt = DateTime.UtcNow, TitleDisplay = current.UserName ?? "" }
+        }, autoSave: true);
+        return new ConversationDto { Id = conversation.Id, Title = target.UserName ?? "Hội thoại", Type = conversation.Type };
     }
 
     public async Task<ConversationDto> CreateGroupConversationAsync(CreateGroupConversationInput input)

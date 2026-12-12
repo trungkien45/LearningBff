@@ -45,14 +45,57 @@
 }
 
 .lbff-chat-window {
-  width: 340px;
-  height: 440px;
+  width: 360px;
+  height: 480px;
   background: #fff;
   border: 1px solid #dee2e6;
   border-bottom: none;
   border-radius: 10px 10px 0 0;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.16);
   overflow: hidden;
+}
+
+.lbff-chat-window .cs-main-container,
+.lbff-chat-window .cs-chat-container {
+  width: 100% !important;
+  height: 100% !important;
+  border: none;
+}
+
+.lbff-chat-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: #6c757d;
+  font-size: 13px;
+}
+
+.lbff-msg-recalled {
+  color: #6c757d;
+  font-size: 13px;
+}
+
+.lbff-msg-attachments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.lbff-msg-file {
+  font-size: 12px;
+  color: inherit;
+  text-decoration: underline;
+}
+
+.lbff-chat-sidebar .cs-avatar,
+.lbff-chat-window .cs-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #cfe2ff;
+  color: #0d6efd;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .lbff-chat-close-btn {
@@ -105,3 +148,21 @@
   flex: 1 1 auto !important;
   box-sizing: border-box;
 }
+
+.lbff-chat-attach { display: block; padding: 4px 10px; color: #0d6efd; font-size: 12px; cursor: pointer; }
+.lbff-chat-attach input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+.lbff-chat-error { padding: 5px 10px; color: #b02a37; background: #f8d7da; font-size: 12px; }
+.lbff-chat-selected-files { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; }
+.lbff-chat-selected-files span { padding: 2px 6px; border-radius: 10px; background: #e9ecef; font-size: 11px; }
+.lbff-chat-selected-files button { margin-left: 5px; border: 0; background: none; }
+.lbff-chat-typing { padding: 4px 12px; color: #6c757d; font-size: 12px; font-style: italic; }
+.lbff-chat-load-more { width: 100%; padding: 8px; border: 0; background: #f8f9fa; color: #0d6efd; }
+.lbff-chat-new-actions { padding: 6px; }
+.lbff-chat-new-actions button, .lbff-chat-new-panel > button { width: 100%; border: 0; border-radius: 5px; padding: 7px; color: #fff; background: #0d6efd; }
+.lbff-chat-new-panel { padding: 8px; border-bottom: 1px solid #dee2e6; font-size: 12px; }
+.lbff-chat-new-panel input { box-sizing: border-box; width: 100%; margin: 3px 0; padding: 7px; border: 1px solid #ced4da; border-radius: 4px; }
+.lbff-chat-user-result { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 0; }
+.lbff-chat-user-result button, .lbff-chat-action { border: 1px solid #dee2e6; border-radius: 4px; background: #fff; padding: 3px 5px; font-size: 11px; }
+.lbff-message-actions { display: flex; gap: 6px; }
+.lbff-message-actions button, .lbff-chat-replying button { border: 0; background: transparent; color: #0d6efd; font-size: 11px; cursor: pointer; }
+.lbff-chat-replying { padding: 4px 8px; background: #eef5ff; font-size: 12px; }
