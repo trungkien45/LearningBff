@@ -497,6 +497,15 @@ function ChatWidget() {
     setSending(true); setChatError("");
     const data = new FormData();
     data.append("ConversationId", activeConv.id);
+    if (activeConv.type === 1 || String(activeConv.type).toLowerCase() === "private") {
+      const targetUserId = activeConv.targetUserId || activeConv.TargetUserId;
+      if (!targetUserId) {
+        setSending(false);
+        setChatError("Không xác định được người nhận của cuộc trò chuyện.");
+        return;
+      }
+      data.append("TargetUserId", targetUserId);
+    }
     data.append("Content", content);
     if (replyMessage?.id) data.append("ReplyToMessageId", replyMessage.id);
     selectedFiles.forEach((file) => data.append("Files", file));
