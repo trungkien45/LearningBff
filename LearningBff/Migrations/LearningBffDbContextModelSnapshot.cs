@@ -255,9 +255,6 @@ namespace LearningBff.Migrations
                     b.Property<long>("ConversationId")
                         .HasColumnType("bigint");
 
-                    b.Property<long?>("ConversationId1")
-                        .HasColumnType("bigint");
-
                     b.Property<DateTime>("CreationTime")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("CreationTime");
@@ -321,8 +318,6 @@ namespace LearningBff.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ConversationId");
-
-                    b.HasIndex("ConversationId1");
 
                     b.HasIndex("UserId", "ConversationId")
                         .IsUnique()
@@ -3111,14 +3106,10 @@ namespace LearningBff.Migrations
             modelBuilder.Entity("LearningBff.Entities.ConversationParticipant", b =>
                 {
                     b.HasOne("LearningBff.Entities.Conversation", "Conversation")
-                        .WithMany()
+                        .WithMany("Participants")
                         .HasForeignKey("ConversationId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.HasOne("LearningBff.Entities.Conversation", null)
-                        .WithMany("Participants")
-                        .HasForeignKey("ConversationId1");
 
                     b.HasOne("Volo.Abp.Identity.IdentityUser", "User")
                         .WithMany()

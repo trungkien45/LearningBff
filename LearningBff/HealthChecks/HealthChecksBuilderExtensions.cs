@@ -5,7 +5,7 @@ namespace LearningBff.HealthChecks;
 
 public static class HealthChecksBuilderExtensions
 {
-    public static void AddLearningBffHealthChecks(this IServiceCollection services)
+    public static void AddLearningBffHealthChecks(this IServiceCollection services, bool enableHealthChecksUi = true)
     {
         // Add your health checks here
         var healthChecksBuilder = services.AddHealthChecks();
@@ -32,9 +32,15 @@ public static class HealthChecksBuilderExtensions
         
         services.ConfigureHealthCheckEndpoint("/health-status");
 
+        if (!enableHealthChecksUi)
+        {
+            return;
+        }
+
         var healthChecksUiBuilder = services.AddHealthChecksUI(settings =>
         {
             settings.AddHealthCheckEndpoint("LearningBff Health Status", healthCheckUrl);
+            settings.SetEvaluationTimeInSeconds(60);
         });
 
         // Set your HealthCheck UI Storage here
