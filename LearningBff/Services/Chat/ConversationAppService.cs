@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Volo.Abp;
@@ -178,7 +179,7 @@ public class ConversationAppService : LearningBffAppService
         return result;
     }
 
-    public async Task<List<ChatUserDto>> SearchUsersAsync(string? filter, int maxResultCount = 20)
+    public async Task<List<ChatUserDto>> GetSearchUsersAsync(string? filter, int maxResultCount = 20)
     {
         if (filter.IsNullOrWhiteSpace() || filter.Trim().Length < 2) return new List<ChatUserDto>();
         var term = filter.Trim();
@@ -191,6 +192,7 @@ public class ConversationAppService : LearningBffAppService
             .ToListAsync();
     }
 
+    [HttpPost]
     public async Task<ConversationDto> StartPrivateConversationAsync(Guid targetUserId)
     {
         var currentUserId = CurrentUser.GetId();

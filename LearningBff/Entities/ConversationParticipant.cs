@@ -6,8 +6,8 @@ namespace LearningBff.Entities;
 public class ConversationParticipant : FullAuditedAggregateRoot<long>
 {
     public long ConversationId { get; set; }
-    public string TitleDisplay { get; set; } = string.Empty;
     public Conversation? Conversation { get; set; }
+    public string TitleDisplay { get; set; } = string.Empty;
     public Guid UserId { get; set; }
     public IdentityUser? User { get; set; }
     public Role Role { get; set; }

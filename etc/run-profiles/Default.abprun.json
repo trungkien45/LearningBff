@@ -3,8 +3,6 @@
     "LearningBff": {
       "type": "dotnet-project",
       "launchUrl": "https://localhost:44368",
-      "healthCheckEndpoint": "/health-status",
-      "healthUiEndpoint": "/health-ui",
       "path": "../../LearningBff/LearningBff.csproj",
       "execution": {
         "order": 0

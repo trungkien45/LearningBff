@@ -132,7 +132,7 @@ public class LearningBffDbContext :
             b.HasIndex(x => new { x.UserId, x.ConversationId })
                 .IsUnique()
                 .HasFilter("\"IsDeleted\" = false");
-            b.HasOne(x => x.Conversation).WithMany().HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne(x => x.Conversation).WithMany(x => x.Participants).HasForeignKey(x => x.ConversationId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
             b.Property(x => x.Role).HasConversion<int>();
         });
