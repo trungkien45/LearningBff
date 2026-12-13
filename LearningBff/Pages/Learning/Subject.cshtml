@@ -483,8 +483,8 @@
             btn.prop('disabled', true).html('<i class="fas fa-spinner fa-spin me-1"></i> Đang tải...');
 
             abp.ajax({
-                url: '/api/app/conversation/subject-conversation?subjectId=' + subjectId,
-                type: 'POST',
+                url: '/api/app/conversation/or-create-subject-conversation/' + encodeURIComponent(subjectId),
+                type: 'GET',
                 success: function (conversation) {
                     // Chat widget will handle this - it needs to open the conversation
                     // Dispatch custom event for chat widget to handle

@@ -34,6 +34,16 @@ function abpRequest(options) {
   });
 }
 
+async function fileToBase64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
 function sameId(a, b) {
   return a != null && b != null && String(a).toLowerCase() === String(b).toLowerCase();
 }
@@ -142,10 +152,6 @@ function ChatWidget() {
   const [addMemberSearch, setAddMemberSearch] = useState("");
   const [addMemberResults, setAddMemberResults] = useState([]);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
-
-  useEffect(() => {
-    conversationDetailRef.current = conversationDetail;
-  }, [conversationDetail]);
 
   const hubRef = useRef(null);
   const activeConvRef = useRef(null);
@@ -338,39 +344,6 @@ function ChatWidget() {
     };
   }, [isOpen, debouncedSearch]);
 
-  // Listen for custom event to open subject chat
-  useEffect(() => {
-    const handleOpenSubjectChat = (event) => {
-      const conversation = event.detail;
-      if (!conversation) return;
-
-      // Open sidebar if not open
-      setIsOpen(true);
-
-      // Add conversation to list if not exists
-      setConversations((prev) => {
-        const exists = prev.some((c) => sameId(c.id, conversation.id));
-        if (exists) {
-          // Move to top
-          return [conversation, ...prev.filter((c) => !sameId(c.id, conversation.id))];
-        }
-        return [conversation, ...prev];
-      });
-
-      // Select the conversation
-      setActiveConv(conversation);
-      setTypingUsers([]);
-      setHasMore(false);
-      readyForMoreRef.current = false;
-      loadMessages(conversation);
-    };
-
-    window.addEventListener("openSubjectChat", handleOpenSubjectChat);
-    return () => {
-      window.removeEventListener("openSubjectChat", handleOpenSubjectChat);
-    };
-  }, [loadMessages]);
-
   useEffect(() => {
     if (!showNewChat || userSearch.trim().length < 2) { setUserResults([]); return; }
     let cancelled = false;
@@ -382,7 +355,7 @@ function ChatWidget() {
 
   const startPrivateChat = async (user) => {
     try {
-      const conv = await abpRequest({ url: `/api/app/conversation/start-private-conversation?targetUserId=${user.id}`, type: "POST", abpHandleError: true });
+      const conv = await abpRequest({ url: `/api/app/conversation/start-private-conversation/${encodeURIComponent(user.id)}`, type: "POST", abpHandleError: true });
       setConversations((prev) => [conv, ...prev.filter((c) => !sameId(c.id, conv.id))]);
       setShowNewChat(false); setUserSearch(""); handleSelectConversation(conv);
     } catch { setChatError("Không thể mở cuộc trò chuyện."); }
@@ -410,8 +383,7 @@ function ChatWidget() {
       .finally(() => setLoadingConvs(false));
   };
 
-  const loadMessages = useCallback(
-    (conv, { beforeMessageId } = {}) => {
+  function loadMessages(conv, { beforeMessageId } = {}) {
       const isOlder = Boolean(beforeMessageId);
       if (isOlder) {
         if (loadingMoreRef.current || !hasMoreRef.current) return;
@@ -468,9 +440,31 @@ function ChatWidget() {
             setLoadingMsgs(false);
           }
         });
-    },
-    [markAsRead]
-  );
+  }
+
+  // Listen for custom event to open subject chat after loadMessages is initialized.
+  useEffect(() => {
+    const handleOpenSubjectChat = (event) => {
+      const conversation = event.detail;
+      if (!conversation) return;
+
+      setIsOpen(true);
+      setConversations((prev) => {
+        const exists = prev.some((c) => sameId(c.id, conversation.id));
+        return exists
+          ? [conversation, ...prev.filter((c) => !sameId(c.id, conversation.id))]
+          : [conversation, ...prev];
+      });
+      setActiveConv(conversation);
+      setTypingUsers([]);
+      setHasMore(false);
+      readyForMoreRef.current = false;
+      loadMessages(conversation);
+    };
+
+    window.addEventListener("openSubjectChat", handleOpenSubjectChat);
+    return () => window.removeEventListener("openSubjectChat", handleOpenSubjectChat);
+  }, [loadMessages]);
 
   const handleSelectConversation = (conv) => {
     setActiveConv(conv);
@@ -491,30 +485,44 @@ function ChatWidget() {
     loadMessages(conv, { beforeMessageId: first.id });
   };
 
-  const handleSend = (text) => {
+  const handleSend = async (text) => {
     const content = text.trim();
     if (!activeConv || (!content && !selectedFiles.length) || sending) return;
-    setSending(true); setChatError("");
-    const data = new FormData();
-    data.append("ConversationId", activeConv.id);
-    if (activeConv.type === 1 || String(activeConv.type).toLowerCase() === "private") {
-      const targetUserId = activeConv.targetUserId || activeConv.TargetUserId;
-      if (!targetUserId) {
-        setSending(false);
-        setChatError("Không xác định được người nhận của cuộc trò chuyện.");
-        return;
-      }
-      data.append("TargetUserId", targetUserId);
+    const isPrivate = activeConv.type === 1 || String(activeConv.type).toLowerCase() === "private";
+    const targetUserId = activeConv.targetUserId || activeConv.TargetUserId;
+    if (isPrivate && !targetUserId) {
+      setChatError("Không xác định được người nhận của cuộc trò chuyện.");
+      return;
     }
-    data.append("Content", content);
-    if (replyMessage?.id) data.append("ReplyToMessageId", replyMessage.id);
-    selectedFiles.forEach((file) => data.append("Files", file));
-    const token = document.querySelector('meta[name="RequestVerificationToken"]')?.content;
-    fetch("/api/app/message/send-message", { method: "POST", body: data, headers: token ? { RequestVerificationToken: token } : undefined, credentials: "same-origin" })
-      .then(async (response) => { if (!response.ok) throw new Error(`Gửi tin nhắn thất bại (${response.status}).`); return response.status === 204 ? null : response.json(); })
-      .then((msg) => { if (msg) applyIncomingMessage(msg); setSelectedFiles([]); setReplyMessage(null); })
-      .catch((error) => setChatError(error.message || "Không gửi được tin nhắn."))
-      .finally(() => setSending(false));
+
+    setSending(true); setChatError("");
+    try {
+      const payload = {
+        conversationId: activeConv.id,
+        targetUserId: isPrivate ? targetUserId : null,
+        content,
+        replyToMessageId: replyMessage?.id || null,
+        attachments: await Promise.all(selectedFiles.map(async (file) => ({
+          fileName: file.name,
+          contentType: file.type || "application/octet-stream",
+          fileBytes: await fileToBase64(file),
+        }))),
+      };
+      const msg = await abpRequest({
+        url: "/api/app/message/send-message",
+        type: "POST",
+        data: JSON.stringify(payload),
+        contentType: "application/json",
+        abpHandleError: false,
+      });
+      if (msg) applyIncomingMessage(msg);
+      setSelectedFiles([]);
+      setReplyMessage(null);
+    } catch (error) {
+      setChatError(error.message || "Không gửi được tin nhắn.");
+    } finally {
+      setSending(false);
+    }
   };
 
   const handleTyping = (value) => {
@@ -526,7 +534,7 @@ function ChatWidget() {
     setLoadingDetail(true);
     try {
       const detail = await abpRequest({
-        url: `/api/app/conversation/conversation-detail?id=${convId}`,
+        url: `/api/app/conversation/conversation-detail/${encodeURIComponent(convId)}`,
         type: "GET",
         abpHandleError: true,
       });
@@ -548,7 +556,7 @@ function ChatWidget() {
     if (!activeConv) return;
     try {
       await abpRequest({
-        url: `/api/app/conversation/add-member?conversationId=${activeConv.id}&userId=${userId}`,
+        url: `/api/app/conversation/member?conversationId=${activeConv.id}&userId=${encodeURIComponent(userId)}`,
         type: "POST",
         abpHandleError: true,
       });
@@ -564,8 +572,8 @@ function ChatWidget() {
     if (!activeConv) return;
     try {
       await abpRequest({
-        url: `/api/app/conversation/remove-member?conversationId=${activeConv.id}&userId=${userId}`,
-        type: "POST",
+        url: `/api/app/conversation/member?conversationId=${activeConv.id}&userId=${encodeURIComponent(userId)}`,
+        type: "DELETE",
         abpHandleError: true,
       });
       loadConversationDetail(activeConv.id);
@@ -592,7 +600,7 @@ function ChatWidget() {
     if (!activeConv) return;
     try {
       await abpRequest({
-        url: `/api/app/conversation/leave-conversation?conversationId=${activeConv.id}`,
+        url: `/api/app/conversation/leave-conversation/${encodeURIComponent(activeConv.id)}`,
         type: "POST",
         abpHandleError: true,
       });
@@ -691,7 +699,7 @@ function ChatWidget() {
               </div>
             </Message.Footer>
           )}
-          {!isRecall(msg) && <Message.Footer><div className="lbff-message-actions"><button type="button" onClick={() => setReplyMessage(msg)}>Trả lời</button>{mine && <button type="button" onClick={() => abpRequest({ url: `/api/app/message/recall-message?messageId=${msg.id}`, type: "POST", abpHandleError: true }).then(() => setMessages((prev) => prev.map((item) => sameId(item.id, msg.id) ? { ...item, messageType: 3 } : item))).catch(() => setChatError("Không thu hồi được tin nhắn."))}>Thu hồi</button>}</div></Message.Footer>}
+          {!isRecall(msg) && <Message.Footer><div className="lbff-message-actions"><button type="button" onClick={() => setReplyMessage(msg)}>Trả lời</button>{mine && <button type="button" onClick={() => abpRequest({ url: `/api/app/message/recall-message/${encodeURIComponent(msg.id)}`, type: "POST", abpHandleError: true }).then(() => setMessages((prev) => prev.map((item) => sameId(item.id, msg.id) ? { ...item, messageType: 3 } : item))).catch(() => setChatError("Không thu hồi được tin nhắn."))}>Thu hồi</button>}</div></Message.Footer>}
         </Message>
       );
     });
@@ -717,8 +725,8 @@ function ChatWidget() {
                       Thành viên
                     </button>
                   )}
-                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation?conversationId=${activeConv.id}`, type: "POST", abpHandleError: true }).catch(() => setChatError("Không cập nhật được thông báo."))}>Tắt/bật thông báo</button>
-                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-hide-conversation?conversationId=${activeConv.id}`, type: "POST", abpHandleError: true }).then(() => { setActiveConv(null); setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id))); }).catch(() => setChatError("Không ẩn được hội thoại."))}>Ẩn</button>
+                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).catch(() => setChatError("Không cập nhật được thông báo."))}>Tắt/bật thông báo</button>
+                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-hide-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).then(() => { setActiveConv(null); setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id))); }).catch(() => setChatError("Không ẩn được hội thoại."))}>Ẩn</button>
                   <button
                     type="button"
                     className="lbff-chat-close-btn"
