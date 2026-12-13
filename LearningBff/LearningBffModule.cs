@@ -209,7 +209,7 @@ public class LearningBffModule : AbpModule
         ConfigureUrls(configuration);
         ConfigureBundles(hostingEnvironment);
         ConfigureChatLayout();
-        ConfigureHealthChecks(context);
+        ConfigureHealthChecks(context, hostingEnvironment);
         ConfigureSwagger(context.Services);
         ConfigureAutoApiControllers();
         ConfigureVirtualFiles(hostingEnvironment);
@@ -225,14 +225,14 @@ public class LearningBffModule : AbpModule
         context.Services.AddTransient<Services.LessonImages.ILessonImageStorageService, Services.LessonImages.LessonImageFileStorageService>();
     }
 
-    private void ConfigureHealthChecks(ServiceConfigurationContext context)
+    private void ConfigureHealthChecks(ServiceConfigurationContext context, IHostEnvironment hostingEnvironment)
     {
         context.Services.Configure<HostOptions>(options =>
         {
             options.BackgroundServiceExceptionBehavior = BackgroundServiceExceptionBehavior.Ignore;
         });
 
-        context.Services.AddLearningBffHealthChecks();
+        context.Services.AddLearningBffHealthChecks(enableHealthChecksUi: !hostingEnvironment.IsDevelopment());
     }
 
     private void ConfigureStudio(IHostEnvironment hostingEnvironment)
