@@ -211,6 +211,12 @@ public class SubjectAdminAppService : LearningBffAppService
             ?? throw new UserFriendlyException($"Không tìm thấy môn học với mã {id}.");
 
         await _lessonImageAppService.DeleteSubjectImagesAsync(id);
+        var conversation = await _conversationRepository.FirstOrDefaultAsync(c =>
+            c.SubjectId == id && c.Type == TypeConversation.Group);
+        if (conversation != null)
+        {
+            await _conversationRepository.DeleteAsync(conversation, autoSave: true);
+        }
         await _subjectRepository.DeleteAsync(subject, autoSave: true);
     }
 }

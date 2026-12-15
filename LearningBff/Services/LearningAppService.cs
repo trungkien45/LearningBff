@@ -25,6 +25,7 @@ public class LearningAppService : LearningBffAppService
     private readonly IRepository<ExamResult, long> _examResultRepository;
     private readonly IRepository<Conversation, long> _conversationRepository;
     private readonly IRepository<ConversationParticipant, long> _conversationParticipantRepository;
+    private readonly IRepository<Message, long> _messageRepository;
     private readonly IHubContext<ChatHub> _chatHubContext;
     private readonly ICurrentUser _currentUser;
 
@@ -37,6 +38,7 @@ public class LearningAppService : LearningBffAppService
         IRepository<ExamResult, long> examResultRepository,
         IRepository<Conversation, long> conversationRepository,
         IRepository<ConversationParticipant, long> conversationParticipantRepository,
+        IRepository<Message, long> messageRepository,
         IHubContext<ChatHub> chatHubContext,
         ICurrentUser currentUser)
     {
@@ -48,6 +50,7 @@ public class LearningAppService : LearningBffAppService
         _examResultRepository = examResultRepository;
         _conversationRepository = conversationRepository;
         _conversationParticipantRepository = conversationParticipantRepository;
+        _messageRepository = messageRepository;
         _chatHubContext = chatHubContext;
         _currentUser = currentUser;
     }
@@ -606,40 +609,6 @@ public class LearningAppService : LearningBffAppService
             }, autoSave: true);
         }
 
-        // Tự động thêm học viên vào nhóm chat môn học (nếu nhóm chat đã tồn tại)
-        var conversation = await _conversationRepository.FirstOrDefaultAsync(c =>
-            c.SubjectId == subjectId && c.Type == TypeConversation.Group);
-
-        if (conversation != null)
-        {
-            var participant = await _conversationParticipantRepository.FirstOrDefaultAsync(p =>
-                p.ConversationId == conversation.Id && p.UserId == userId);
-
-            if (participant == null)
-            {
-                await _conversationParticipantRepository.InsertAsync(new ConversationParticipant
-                {
-                    ConversationId = conversation.Id,
-                    UserId = userId,
-                    Role = Role.User,
-                    JoinedAt = DateTime.UtcNow
-                }, autoSave: true);
-            }
-            else if (participant.LeftAt != null)
-            {
-                participant.LeftAt = null;
-                participant.JoinedAt = DateTime.UtcNow;
-                await _conversationParticipantRepository.UpdateAsync(participant, autoSave: true);
-            }
-
-            // Bắn SignalR broadcast thông báo thành viên mới tham gia nhóm
-            await _chatHubContext.Clients.Group($"conversation-{conversation.Id}").SendAsync("UserJoinedConversation", new
-            {
-                ConversationId = conversation.Id,
-                UserId = userId,
-                UserName = _currentUser.UserName
-            });
-        }
     }
 
     /// <summary>
@@ -694,6 +663,30 @@ public class LearningAppService : LearningBffAppService
             {
                 participant.LeftAt = DateTime.UtcNow;
                 await _conversationParticipantRepository.UpdateAsync(participant, autoSave: true);
+
+                var displayName = $"{_currentUser.SurName} {_currentUser.Name}".Trim();
+                if (string.IsNullOrWhiteSpace(displayName)) displayName = _currentUser.UserName ?? "Thành viên";
+                var systemContent = $"{displayName} đã hủy đăng ký môn học và rời khỏi nhóm.";
+                var systemMessage = new Message
+                {
+                    ConversationId = conversation.Id,
+                    SenderId = userId,
+                    Content = systemContent,
+                    MessageType = MessageType.System
+                };
+                await _messageRepository.InsertAsync(systemMessage, autoSave: true);
+                var systemMessageDto = new
+                {
+                    Id = systemMessage.Id,
+                    ConversationId = conversation.Id,
+                    SenderId = userId,
+                    SenderUserName = _currentUser.UserName ?? string.Empty,
+                    SenderFullName = displayName,
+                    Content = systemContent,
+                    MessageType = MessageType.System,
+                    CreationTime = systemMessage.CreationTime
+                };
+                await _chatHubContext.Clients.Group($"conversation-{conversation.Id}").SendAsync("ReceiveMessage", systemMessageDto);
 
                 // Bắn SignalR broadcast thông báo thành viên đã rời nhóm
                 await _chatHubContext.Clients.Group($"conversation-{conversation.Id}").SendAsync("UserLeftConversation", new

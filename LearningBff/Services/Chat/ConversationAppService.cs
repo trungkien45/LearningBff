@@ -305,11 +305,6 @@ public class ConversationAppService : LearningBffAppService
             .FirstOrDefaultAsync(c => c.SubjectId == subjectId && c.Type == TypeConversation.Group);
         var teacherIds = subject.Teachers.Select(t => t.Id).ToHashSet();
 
-        if (teacherIds.Count == 0)
-        {
-            throw new UserFriendlyException("Môn học chưa có giáo viên phụ trách. Không thể tạo nhóm thảo luận.");
-        }
-
         if (conversation == null)
         {
             conversation = new Conversation
@@ -336,6 +331,31 @@ public class ConversationAppService : LearningBffAppService
         }
         else
         {
+            // Keep all currently assigned teachers in the subject group, including
+            // teachers assigned after the group was first created.
+            var participants = await _participantRepository.GetListAsync(p => p.ConversationId == conversation.Id);
+            foreach (var teacherId in teacherIds)
+            {
+                var teacherParticipant = participants.FirstOrDefault(p => p.UserId == teacherId);
+                if (teacherParticipant == null)
+                {
+                    await _participantRepository.InsertAsync(new ConversationParticipant
+                    {
+                        ConversationId = conversation.Id,
+                        TitleDisplay = subject.Name,
+                        UserId = teacherId,
+                        Role = Role.Teacher,
+                        JoinedAt = DateTime.UtcNow
+                    }, autoSave: true);
+                }
+                else if (teacherParticipant.LeftAt != null)
+                {
+                    teacherParticipant.LeftAt = null;
+                    teacherParticipant.JoinedAt = DateTime.UtcNow;
+                    teacherParticipant.Role = Role.Teacher;
+                    await _participantRepository.UpdateAsync(teacherParticipant, autoSave: true);
+                }
+            }
             var participant = await _participantRepository.FirstOrDefaultAsync(p =>
                 p.ConversationId == conversation.Id && p.UserId == currentUserId);
             if (participant == null)
