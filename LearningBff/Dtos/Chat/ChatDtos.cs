@@ -13,6 +13,8 @@ public class ConversationDto : EntityDto<long>
     public string? AvatarUrl { get; set; }
     public MessageDto? LastMessage { get; set; }
     public int UnreadCount { get; set; }
+    public bool IsHide { get; set; }
+    public bool IsMuted { get; set; }
 }
 
 public class ConversationPagedResultDto : PagedResultDto<ConversationDto>

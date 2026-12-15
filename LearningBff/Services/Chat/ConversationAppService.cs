@@ -92,6 +92,14 @@ public class ConversationAppService : LearningBffAppService
                 Type = c.Type,
                 SubjectId = c.SubjectId,
                 AvatarUrl = c.AvatarUrl,
+                IsHide = c.Participants
+                    .Where(p => p.UserId == userId && p.LeftAt == null)
+                    .Select(p => p.IsHide)
+                    .FirstOrDefault(),
+                IsMuted = c.Participants
+                    .Where(p => p.UserId == userId && p.LeftAt == null)
+                    .Select(p => p.IsMuted)
+                    .FirstOrDefault(),
                 UnreadCount = c.Messages.Count(m =>
                     m.SenderId != userId &&
                     m.Id > (c.Participants
@@ -140,6 +148,14 @@ public class ConversationAppService : LearningBffAppService
             Type = c.Type,
             SubjectId = c.SubjectId,
             AvatarUrl = c.AvatarUrl,
+            IsHide = c.Participants
+                .Where(p => p.UserId == userId && p.LeftAt == null)
+                .Select(p => p.IsHide)
+                .FirstOrDefault(),
+            IsMuted = c.Participants
+                .Where(p => p.UserId == userId && p.LeftAt == null)
+                .Select(p => p.IsMuted)
+                .FirstOrDefault(),
             Participants = c.Participants
                 .Where(p => p.LeftAt == null)
                 .Select(p => new ConversationParticipantDto

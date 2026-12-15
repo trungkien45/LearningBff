@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import * as signalR from "@microsoft/signalr";
 import "@chatscope/chat-ui-kit-styles/dist/default/styles.min.css";
 import "./chat-widget.css";
 import {
@@ -13,6 +14,7 @@ import {
   MessageList,
   Message,
   MessageInput,
+  InputToolbox,
   MessageSeparator,
   Avatar,
 } from "@chatscope/chat-ui-kit-react";
@@ -42,6 +44,10 @@ async function fileToBase64(file) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
   }
   return btoa(binary);
+}
+
+function notifyIncomingMessage(_msg, _conv) {
+  // TODO: Implement notification behavior (e.g., update document.title, play sound, or show toast) when !conv?.isMuted.
 }
 
 function sameId(a, b) {
@@ -159,11 +165,14 @@ function ChatWidget() {
   const loadingMoreRef = useRef(false);
   const readyForMoreRef = useRef(false);
   const messagesRef = useRef([]);
+  const selectedFilesRef = useRef([]);
+  const fileInputRef = useRef(null);
   const conversationDetailRef = useRef(null);
   activeConvRef.current = activeConv;
   hasMoreRef.current = hasMore;
   loadingMoreRef.current = loadingMore;
   messagesRef.current = messages;
+  selectedFilesRef.current = selectedFiles;
   conversationDetailRef.current = conversationDetail;
 
   const currentUserId = window.abp?.currentUser?.id || null;
@@ -176,7 +185,7 @@ function ChatWidget() {
   const joinConversation = useCallback((convId) => {
     const conn = hubRef.current;
     if (!conn || !convId || conn.state !== "Connected") return;
-    conn.invoke("JoinConversation", convId).catch(() => {});
+    conn.invoke("JoinConversation", Number(convId)).catch(() => {});
   }, []);
 
   const markAsRead = useCallback((conversationId, lastReadMessageId) => {
@@ -216,15 +225,20 @@ function ChatWidget() {
 
       if (!isCurrent && !isMine) {
         setTotalUnread((count) => count + 1);
+        const targetConv = conversations.find((c) => sameId(c.id, msg.conversationId));
+        if (!targetConv?.isMuted) {
+          notifyIncomingMessage(msg, targetConv);
+        }
       }
     },
     [markAsRead, currentUserId]
   );
 
   useEffect(() => {
-    if (!window.signalR?.HubConnectionBuilder) return;
+    const HubConnectionBuilder = window.signalR?.HubConnectionBuilder || signalR?.HubConnectionBuilder;
+    if (!HubConnectionBuilder) return;
 
-    const connection = new window.signalR.HubConnectionBuilder()
+    const connection = new HubConnectionBuilder()
       .withUrl("/signalr-hubs/chat")
       .withAutomaticReconnect()
       .build();
@@ -487,7 +501,8 @@ function ChatWidget() {
 
   const handleSend = async (text) => {
     const content = text.trim();
-    if (!activeConv || (!content && !selectedFiles.length) || sending) return;
+    const filesToSend = selectedFilesRef.current;
+    if (!activeConv || (!content && !filesToSend.length) || sending) return;
     const isPrivate = activeConv.type === 1 || String(activeConv.type).toLowerCase() === "private";
     const targetUserId = activeConv.targetUserId || activeConv.TargetUserId;
     if (isPrivate && !targetUserId) {
@@ -502,7 +517,7 @@ function ChatWidget() {
         targetUserId: isPrivate ? targetUserId : null,
         content,
         replyToMessageId: replyMessage?.id || null,
-        attachments: await Promise.all(selectedFiles.map(async (file) => ({
+        attachments: await Promise.all(filesToSend.map(async (file) => ({
           fileName: file.name,
           contentType: file.type || "application/octet-stream",
           fileBytes: await fileToBase64(file),
@@ -676,13 +691,20 @@ function ChatWidget() {
           {!mine && (
             <Avatar name={senderName(msg) || "?"}>{initials(senderName(msg) || conversationTitle(activeConv))}</Avatar>
           )}
+          {msg.replyToMessage && !isRecall(msg) && (
+            <Message.Header
+              sender={`Trả lời ${senderName(msg.replyToMessage) || "tin nhắn"}`}
+              sentTime={msg.replyToMessage.content || "[Tệp đính kèm]"}
+            />
+          )}
           {isRecall(msg) && (
             <Message.CustomContent>
               <em className="lbff-msg-recalled">Tin nhắn đã được thu hồi</em>
             </Message.CustomContent>
           )}
           {msg.attachments?.length > 0 && !isRecall(msg) && (
-            <Message.Footer>
+            <Message.CustomContent>
+              {msg.content && <div>{msg.content}</div>}
               <div className="lbff-msg-attachments">
                 {msg.attachments.map((file) => (
                   <a
@@ -697,7 +719,7 @@ function ChatWidget() {
                   </a>
                 ))}
               </div>
-            </Message.Footer>
+            </Message.CustomContent>
           )}
           {!isRecall(msg) && <Message.Footer><div className="lbff-message-actions"><button type="button" onClick={() => setReplyMessage(msg)}>Trả lời</button>{mine && <button type="button" onClick={() => abpRequest({ url: `/api/app/message/recall-message/${encodeURIComponent(msg.id)}`, type: "POST", abpHandleError: true }).then(() => setMessages((prev) => prev.map((item) => sameId(item.id, msg.id) ? { ...item, messageType: 3 } : item))).catch(() => setChatError("Không thu hồi được tin nhắn."))}>Thu hồi</button>}</div></Message.Footer>}
         </Message>
@@ -710,8 +732,8 @@ function ChatWidget() {
   return (
     <div className="lbff-chat-dock">
       {activeConv && (
-        <div className="lbff-chat-window">
-          <MainContainer>
+        <div className="lbff-chat-window" style={{ display: "flex", flexDirection: "column" }}>
+          <MainContainer style={{ flex: 1, minHeight: 0, height: "auto" }}>
             <ChatContainer>
               <ConversationHeader>
                 {activeConv.avatarUrl && <Avatar src={activeConv.avatarUrl} name={conversationTitle(activeConv)} />}
@@ -725,8 +747,8 @@ function ChatWidget() {
                       Thành viên
                     </button>
                   )}
-                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).catch(() => setChatError("Không cập nhật được thông báo."))}>Tắt/bật thông báo</button>
-                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-hide-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).then(() => { setActiveConv(null); setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id))); }).catch(() => setChatError("Không ẩn được hội thoại."))}>Ẩn</button>
+                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).then((res) => { const nextMuted = typeof res === "boolean" ? res : !activeConv.isMuted; setActiveConv((prev) => prev ? { ...prev, isMuted: nextMuted } : prev); setConversations((prev) => prev.map((c) => sameId(c.id, activeConv.id) ? { ...c, isMuted: nextMuted } : c)); }).catch(() => setChatError("Không cập nhật được thông báo."))}>{activeConv.isMuted ? "Bật thông báo" : "Tắt thông báo"}</button>
+                  <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-hide-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).then((isHide) => { if (isHide) { setActiveConv(null); setConversations((prev) => prev.filter((c) => !sameId(c.id, activeConv.id))); } else { setActiveConv((prev) => prev ? { ...prev, isHide: false } : prev); setConversations((prev) => prev.map((c) => sameId(c.id, activeConv.id) ? { ...c, isHide: false } : c)); } }).catch(() => setChatError("Không cập nhật được trạng thái hội thoại."))}>{activeConv.isHide ? "Hiện" : "Ẩn"}</button>
                   <button
                     type="button"
                     className="lbff-chat-close-btn"
@@ -750,22 +772,62 @@ function ChatWidget() {
                 {typingUsers.length > 0 && <div className="lbff-chat-typing">{typingUsers.join(", ")} đang nhập…</div>}
                 {renderMessages()}
               </MessageList>
-              {replyMessage && <div className="lbff-chat-replying">Đang trả lời: {replyMessage.content || "Tệp đính kèm"}<button type="button" onClick={() => setReplyMessage(null)}>×</button></div>}
-              {chatError && <div className="lbff-chat-error" role="alert">{chatError}</div>}
-              {selectedFiles.length > 0 && <div className="lbff-chat-selected-files">{selectedFiles.map((file, index) => <span key={`${file.name}-${index}`}>{file.name}<button type="button" onClick={() => setSelectedFiles((prev) => prev.filter((_, i) => i !== index))}>×</button></span>)}</div>}
               <MessageInput
                 placeholder={sending ? "Đang gửi..." : "Nhập tin nhắn..."}
                 onSend={handleSend}
                 onChange={handleTyping}
-                attachButton={false}
+                attachButton={true}
+                onAttachClick={() => fileInputRef.current?.click()}
                 disabled={sending}
               />
-              <label className="lbff-chat-attach">Đính kèm<input type="file" multiple onChange={(event) => { setSelectedFiles((prev) => [...prev, ...Array.from(event.target.files || [])]); event.target.value = ""; }} /></label>
             </ChatContainer>
           </MainContainer>
+          {(replyMessage || chatError || selectedFiles.length > 0) && (
+            <div className="lbff-chat-status-bar" style={{ flexShrink: 0, background: "#fff", borderTop: "1px solid #e9ecef", zIndex: 2 }}>
+              {replyMessage && (
+                <div className="lbff-chat-replying">
+                  Đang trả lời: {replyMessage.content || "Tệp đính kèm"}
+                  <button type="button" onClick={() => setReplyMessage(null)}>×</button>
+                </div>
+              )}
+              {chatError && <div className="lbff-chat-error" role="alert">{chatError}</div>}
+              {selectedFiles.length > 0 && (
+                <div className="lbff-chat-selected-files">
+                  {selectedFiles.map((file, index) => (
+                    <span key={`${file.name}-${index}`}>
+                      {file.name}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = selectedFilesRef.current.filter((_, i) => i !== index);
+                          selectedFilesRef.current = next;
+                          setSelectedFiles(next);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        style={{ display: "none" }}
+        onChange={(event) => {
+          const added = Array.from(event.target.files || []);
+          const next = [...selectedFilesRef.current, ...added];
+          selectedFilesRef.current = next;
+          setSelectedFiles(next);
+          event.target.value = "";
+        }}
+      />
       <div className="lbff-chat-sidebar">
         <div
           className="lbff-chat-sidebar-header"
@@ -798,6 +860,7 @@ function ChatWidget() {
                   {conversations.map((conv) => (
                     <Conversation
                       key={conv.id}
+                      className={conv.unreadCount > 0 ? "lbff-conv-unread" : undefined}
                       name={conversationTitle(conv)}
                       lastSenderName=""
                       info={lastMessagePreview(conv) || getConversationTypeLabel(conv.type)}
