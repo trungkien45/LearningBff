@@ -1,0 +1,54 @@
+@page "/Subjects/{subjectId:long}/Enrollments"
+@model LearningBff.Pages.SubjectEnrollments.IndexModel
+@{
+    ViewData["Title"] = "Quản lý đăng ký học";
+}
+
+<div class="container py-4" style="max-width: 1050px">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <a href="javascript:history.back()" class="text-decoration-none small"><i class="fas fa-arrow-left me-1"></i>Quay lại môn học</a>
+            <h1 class="h3 mt-2 mb-1">Học viên: @Model.SubjectName</h1>
+            <p class="text-muted mb-0">Tìm học viên theo tên, email hoặc tài khoản. Học viên đang học sẽ bị hủy đăng ký và rời nhóm chat khi bị chặn.</p>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(Model.SuccessMessage)) { <div class="alert alert-success">@Model.SuccessMessage</div> }
+    @if (!string.IsNullOrWhiteSpace(Model.ErrorMessage)) { <div class="alert alert-danger">@Model.ErrorMessage</div> }
+
+    <form method="get" class="d-flex gap-2 mb-3">
+        <input type="hidden" name="subjectId" value="@Model.SubjectId" />
+        <input name="search" value="@Model.Search" class="form-control" placeholder="Tìm theo tên, email hoặc tài khoản" />
+        <button class="btn btn-primary" type="submit"><i class="fas fa-search me-1"></i>Tìm</button>
+    </form>
+
+    <div class="card border-0 shadow-sm">
+        <div class="table-responsive">
+            <table class="table align-middle mb-0">
+                <thead class="table-light"><tr><th>Tài khoản</th><th>Đăng ký</th><th>Trạng thái</th><th class="text-end">Thao tác</th></tr></thead>
+                <tbody>
+                @foreach (var student in Model.Students)
+                {
+                    <tr>
+                        <td><div class="fw-semibold">@student.Name</div><div class="small text-muted">@student.Email</div></td>
+                        <td>@(student.IsActive ? "Đang học" : student.IsBlocked ? "Không thể đăng ký" : "Chưa đăng ký")</td>
+                        <td>@if (student.IsBlocked) { <span class="badge text-bg-danger">Đã chặn đăng ký</span> } else if (student.IsActive) { <span class="badge text-bg-success">Đang học</span> } else { <span class="badge text-bg-light border text-dark">Đã hủy đăng ký</span> }</td>
+                        <td class="text-end">
+                            <form method="post" asp-page-handler="SetBlocked" class="d-inline" onsubmit="return confirm('@(student.IsBlocked ? "Bỏ chặn học viên này?" : "Chặn học viên đăng ký môn này? Nếu đang học, học viên sẽ bị hủy đăng ký và rời nhóm chat môn.")')">
+                                <input type="hidden" name="subjectId" value="@Model.SubjectId" />
+                                <input type="hidden" name="userId" value="@student.UserId" />
+                                <input type="hidden" name="isBlocked" value="@((!student.IsBlocked).ToString().ToLower())" />
+                                <input type="hidden" name="search" value="@Model.Search" />
+                                @if (student.IsBlocked) { <button class="btn btn-sm btn-outline-success"><i class="fas fa-unlock me-1"></i>Bỏ chặn</button> }
+                                else { <button class="btn btn-sm btn-outline-danger"><i class="fas fa-ban me-1"></i>Chặn đăng ký</button> }
+                            </form>
+                        </td>
+                    </tr>
+                }
+                @if (Model.Students.Count == 0) { <tr><td colspan="4" class="text-center text-muted py-5">Không tìm thấy học viên.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer bg-white small text-muted">Hiển thị @Model.Students.Count học viên</div>
+    </div>
+</div>

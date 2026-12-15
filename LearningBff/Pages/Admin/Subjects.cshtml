@@ -569,6 +569,9 @@
                                 </td>
                                 <td class="text-end">
                                     <div class="btn-group btn-group-sm">
+                                        <a class="btn btn-outline-warning" href="~/Subjects/@sub.Id/Enrollments" title="Quản lý học viên đăng ký môn">
+                                            <i class="fas fa-user-shield me-1"></i> Học viên
+                                        </a>
                                         <!-- Gán nhanh GV -->
                                         <button type="button" class="btn btn-outline-primary"
                                                 onclick="openAssignModal(@sub.Id, '@Html.Raw(sub.Name.Replace("'", "\\'"))', @teacherIdsJson)"

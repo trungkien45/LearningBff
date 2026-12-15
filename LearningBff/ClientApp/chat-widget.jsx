@@ -148,6 +148,7 @@ function ChatWidget() {
   const [userSearch, setUserSearch] = useState("");
   const [userResults, setUserResults] = useState([]);
   const [showNewChat, setShowNewChat] = useState(false);
+  const [newChatError, setNewChatError] = useState("");
   const [groupTitle, setGroupTitle] = useState("");
   const [groupMembers, setGroupMembers] = useState([]);
   const [replyMessage, setReplyMessage] = useState(null);
@@ -161,6 +162,7 @@ function ChatWidget() {
   const [showRenameGroup, setShowRenameGroup] = useState(false);
   const [renameGroupTitle, setRenameGroupTitle] = useState("");
   const [renamingGroup, setRenamingGroup] = useState(false);
+  const [showDeleteGroupConfirm, setShowDeleteGroupConfirm] = useState(false);
 
   const hubRef = useRef(null);
   const activeConvRef = useRef(null);
@@ -171,12 +173,14 @@ function ChatWidget() {
   const selectedFilesRef = useRef([]);
   const fileInputRef = useRef(null);
   const conversationDetailRef = useRef(null);
+  const conversationsRef = useRef(conversations);
   activeConvRef.current = activeConv;
   hasMoreRef.current = hasMore;
   loadingMoreRef.current = loadingMore;
   messagesRef.current = messages;
   selectedFilesRef.current = selectedFiles;
   conversationDetailRef.current = conversationDetail;
+  conversationsRef.current = conversations;
 
   const currentUserId = window.abp?.currentUser?.id || null;
   const activeConversationDetail = conversationDetail && sameId(conversationDetail.id, activeConv?.id)
@@ -283,6 +287,24 @@ function ChatWidget() {
         ? { ...prev, title: event.title }
         : prev);
     };
+    const handleConversationDeleted = (event) => {
+      const conversationId = event?.conversationId;
+      if (!conversationId) return;
+
+      const deletedConversation = conversationsRef.current.find((conv) => sameId(conv.id, conversationId));
+      if (deletedConversation?.unreadCount) {
+        setTotalUnread((count) => Math.max(0, count - deletedConversation.unreadCount));
+      }
+      setConversations((prev) => prev.filter((conv) => !sameId(conv.id, conversationId)));
+
+      if (sameId(activeConvRef.current?.id, conversationId)) {
+        setActiveConv(null);
+        setMessages([]);
+        setConversationDetail(null);
+        setShowParticipantsDialog(false);
+        setShowDeleteGroupConfirm(false);
+      }
+    };
     const handleUserLeftConversation = (event) => {
       const currentActive = activeConvRef.current;
 
@@ -303,6 +325,7 @@ function ChatWidget() {
     connection.on("UserTyping", handleUserTyping);
     connection.on("MessageRecalled", handleMessageRecalled);
     connection.on("ConversationRenamed", handleConversationRenamed);
+    connection.on("ConversationDeleted", handleConversationDeleted);
     connection.on("UserLeftConversation", handleUserLeftConversation);
 
     const start = () =>
@@ -328,6 +351,7 @@ function ChatWidget() {
       connection.off("UserTyping", handleUserTyping);
       connection.off("MessageRecalled", handleMessageRecalled);
       connection.off("ConversationRenamed", handleConversationRenamed);
+      connection.off("ConversationDeleted", handleConversationDeleted);
       connection.off("UserLeftConversation", handleUserLeftConversation);
       connection.stop().catch(() => {});
       hubRef.current = null;
@@ -400,17 +424,21 @@ function ChatWidget() {
     try {
       const conv = await abpRequest({ url: `/api/app/conversation/start-private-conversation/${encodeURIComponent(user.id)}`, type: "POST", abpHandleError: true });
       setConversations((prev) => [conv, ...prev.filter((c) => !sameId(c.id, conv.id))]);
-      setShowNewChat(false); setUserSearch(""); handleSelectConversation(conv);
-    } catch { setChatError("Không thể mở cuộc trò chuyện."); }
+      setShowNewChat(false); setNewChatError(""); setUserSearch(""); handleSelectConversation(conv);
+    } catch { setNewChatError("Không thể mở cuộc trò chuyện."); }
   };
 
   const createGroup = async () => {
-    if (!groupTitle.trim() || groupMembers.length === 0) { setChatError("Nhập tên nhóm và chọn ít nhất một thành viên."); return; }
+    if (!groupTitle.trim() || groupMembers.length === 0) {
+      setNewChatError("Nhập tên nhóm và chọn ít nhất một thành viên.");
+      return;
+    }
+    setNewChatError("");
     try {
       const conv = await abpRequest({ url: "/api/app/conversation/group-conversation", type: "POST", contentType: "application/json", data: JSON.stringify({ title: groupTitle.trim(), memberIds: groupMembers.map((u) => u.id) }), abpHandleError: true });
       setConversations((prev) => [conv, ...prev.filter((c) => !sameId(c.id, conv.id))]);
-      setGroupTitle(""); setGroupMembers([]); setShowNewChat(false); handleSelectConversation(conv);
-    } catch { setChatError("Không thể tạo nhóm chat."); }
+      setGroupTitle(""); setGroupMembers([]); setShowNewChat(false); setNewChatError(""); handleSelectConversation(conv);
+    } catch { setNewChatError("Không thể tạo nhóm chat."); }
   };
 
   const loadMoreConversations = () => {
@@ -514,6 +542,7 @@ function ChatWidget() {
     setActiveConv(conv);
     setConversationDetail(null);
     setShowRenameGroup(false);
+    setShowDeleteGroupConfirm(false);
     setTypingUsers([]);
     setConversations((prev) =>
       prev.map((c) => (sameId(c.id, conv.id) ? { ...c, unreadCount: 0 } : c))
@@ -664,6 +693,25 @@ function ChatWidget() {
       setChatError(error.message || "Không đổi được tên nhóm.");
     } finally {
       setRenamingGroup(false);
+    }
+  };
+
+  const handleDeleteGroup = async () => {
+    if (!activeConv) return;
+    try {
+      await abpRequest({
+        url: `/api/app/conversation/delete-group-conversation?conversationId=${encodeURIComponent(activeConv.id)}`,
+        type: "DELETE",
+        abpHandleError: true,
+      });
+      setConversations((prev) => prev.filter((conv) => !sameId(conv.id, activeConv.id)));
+      setActiveConv(null);
+      setMessages([]);
+      setConversationDetail(null);
+      setShowParticipantsDialog(false);
+      setShowDeleteGroupConfirm(false);
+    } catch (error) {
+      setChatError(error.message || "Không xóa được nhóm chat.");
     }
   };
 
@@ -899,8 +947,53 @@ function ChatWidget() {
 
         {isOpen && (
           <div className="lbff-chat-sidebar-body">
-            <div className="lbff-chat-new-actions"><button type="button" onClick={() => setShowNewChat((v) => !v)}>Tin nhắn mới / Tạo nhóm</button></div>
-            {showNewChat && <div className="lbff-chat-new-panel"><input placeholder="Tìm người dùng (tên hoặc tài khoản)" value={userSearch} onChange={(e) => setUserSearch(e.target.value)} />{userResults.map((user) => <div className="lbff-chat-user-result" key={user.id}><span>{user.displayName || user.userName}</span><button type="button" onClick={() => startPrivateChat(user)}>Chat riêng</button><button type="button" onClick={() => setGroupMembers((prev) => prev.some((x) => sameId(x.id, user.id)) ? prev : [...prev, user])}>Thêm nhóm</button></div>)}<input placeholder="Tên nhóm" value={groupTitle} onChange={(e) => setGroupTitle(e.target.value)} /><div>Thành viên: {groupMembers.map((u) => u.displayName || u.userName).join(", ") || "chưa chọn"}</div><button type="button" onClick={createGroup}>Tạo nhóm</button></div>}
+            <div className="lbff-chat-new-actions">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowNewChat((isShowing) => !isShowing);
+                  setNewChatError("");
+                  setChatError("");
+                }}
+              >
+                Tin nhắn mới / Tạo nhóm
+              </button>
+            </div>
+            {showNewChat && (
+              <div className="lbff-chat-new-panel">
+                <input
+                  placeholder="Tìm người dùng (tên hoặc tài khoản)"
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
+                />
+                {userResults.map((user) => (
+                  <div className="lbff-chat-user-result" key={user.id}>
+                    <span>{user.displayName || user.userName}</span>
+                    <button type="button" onClick={() => startPrivateChat(user)}>Chat riêng</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGroupMembers((prev) => prev.some((x) => sameId(x.id, user.id)) ? prev : [...prev, user]);
+                        setNewChatError("");
+                      }}
+                    >
+                      Thêm nhóm
+                    </button>
+                  </div>
+                ))}
+                <input
+                  placeholder="Tên nhóm"
+                  value={groupTitle}
+                  onChange={(e) => {
+                    setGroupTitle(e.target.value);
+                    setNewChatError("");
+                  }}
+                />
+                <div>Thành viên: {groupMembers.map((u) => u.displayName || u.userName).join(", ") || "chưa chọn"}</div>
+                {newChatError && <div className="lbff-chat-error" role="alert">{newChatError}</div>}
+                <button type="button" onClick={createGroup}>Tạo nhóm</button>
+              </div>
+            )}
             <MainContainer>
               <Sidebar position="right" style={{ width: "100%", maxWidth: "100%" }}>
                 <Search
@@ -1044,6 +1137,15 @@ function ChatWidget() {
                   Đổi tên nhóm
                 </button>
               )}
+              {canRenameGroup && (
+                <button
+                  type="button"
+                  className="lbff-dialog-btn lbff-danger"
+                  onClick={() => setShowDeleteGroupConfirm(true)}
+                >
+                  Xóa nhóm
+                </button>
+              )}
               {canManageParticipants && (
                 <button type="button" className="lbff-dialog-btn" onClick={() => setShowAddMemberDialog(true)}>
                   Thêm thành viên
@@ -1110,6 +1212,27 @@ function ChatWidget() {
                 Rời nhóm
               </button>
               <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowLeaveConfirm(false)}>
+                Hủy
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeleteGroupConfirm && (
+        <div className="lbff-dialog-overlay" onClick={() => setShowDeleteGroupConfirm(false)}>
+          <div className="lbff-dialog lbff-confirm" onClick={(e) => e.stopPropagation()}>
+            <div className="lbff-dialog-header">
+              <h3>Xác nhận xóa nhóm</h3>
+            </div>
+            <div className="lbff-dialog-body">
+              <p>Bạn có chắc muốn xóa nhóm “{conversationTitle(activeConv)}” không? Tin nhắn và tệp đính kèm trong nhóm cũng sẽ bị xóa.</p>
+            </div>
+            <div className="lbff-dialog-footer">
+              <button type="button" className="lbff-dialog-btn lbff-danger" onClick={handleDeleteGroup}>
+                Xóa nhóm
+              </button>
+              <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowDeleteGroupConfirm(false)}>
                 Hủy
               </button>
             </div>

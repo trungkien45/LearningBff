@@ -591,6 +591,9 @@ public class LearningAppService : LearningBffAppService
 
         var enrollment = await _enrollmentSubjectRepository.FirstOrDefaultAsync(e => e.UserId == userId && e.SubjectId == subjectId);
 
+        if (enrollment?.IsBlocked == true)
+            throw new UserFriendlyException("Bạn đã bị chặn đăng ký môn học này. Vui lòng liên hệ giáo viên hoặc quản trị viên.");
+
         if (enrollment != null)
         {
             enrollment.IsActive = true;

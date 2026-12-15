@@ -23,6 +23,7 @@ public class ConversationAppService : LearningBffAppService
     private readonly IRepository<IdentityUser, Guid> _userRepository;
     private readonly IRepository<Subject, long> _subjectRepository;
     private readonly IHubContext<ChatHub> _chatHubContext;
+    private readonly IChatAttachmentStorageService _chatAttachmentStorageService;
 
     public ConversationAppService(
         IRepository<Conversation, long> conversationRepository,
@@ -30,7 +31,8 @@ public class ConversationAppService : LearningBffAppService
         IRepository<Message, long> messageRepository,
         IRepository<IdentityUser, Guid> userRepository,
         IRepository<Subject, long> subjectRepository,
-        IHubContext<ChatHub> chatHubContext)
+        IHubContext<ChatHub> chatHubContext,
+        IChatAttachmentStorageService chatAttachmentStorageService)
     {
         _conversationRepository = conversationRepository;
         _participantRepository = participantRepository;
@@ -38,6 +40,7 @@ public class ConversationAppService : LearningBffAppService
         _userRepository = userRepository;
         _subjectRepository = subjectRepository;
         _chatHubContext = chatHubContext;
+        _chatAttachmentStorageService = chatAttachmentStorageService;
     }
 
     public async Task<ConversationPagedResultDto> GetConversationsAsync(GetConversationsInput input)
@@ -347,6 +350,44 @@ public class ConversationAppService : LearningBffAppService
             CurrentUserRole = Role.Admin,
             AvatarUrl = conversation.AvatarUrl
         };
+    }
+
+    [HttpDelete]
+    public async Task DeleteGroupConversationAsync(long conversationId)
+    {
+        var conversation = await GetGroupConversationWithParticipantsAsync(conversationId);
+        if (conversation.SubjectId != null)
+        {
+            throw new UserFriendlyException("Không thể xóa nhóm chat môn học tại đây.");
+        }
+
+        ValidateAdminRole(conversation, CurrentUser.GetId(), "Chỉ admin mới có quyền xóa nhóm.");
+
+        var attachmentNames = await (await _messageRepository.GetQueryableAsync())
+            .Where(message => message.ConversationId == conversationId)
+            .SelectMany(message => message.Attachments)
+            .Select(attachment => attachment.BlobName)
+            .ToListAsync();
+
+        var now = DateTime.UtcNow;
+        var participants = await _participantRepository.GetListAsync(p => p.ConversationId == conversationId && p.LeftAt == null);
+        foreach (var participant in participants)
+        {
+            participant.LeftAt = now;
+            await _participantRepository.UpdateAsync(participant, autoSave: true);
+        }
+
+        await _conversationRepository.DeleteAsync(conversation, autoSave: true);
+
+        foreach (var attachmentName in attachmentNames.Where(name => !string.IsNullOrWhiteSpace(name)))
+        {
+            await _chatAttachmentStorageService.DeleteAttachmentAsync(attachmentName);
+        }
+
+        await _chatHubContext.Clients.Group($"conversation-{conversationId}").SendAsync("ConversationDeleted", new
+        {
+            ConversationId = conversationId
+        });
     }
 
     [Authorize]
