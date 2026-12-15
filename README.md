@@ -8,6 +8,7 @@
 - ABP Framework 10.6
 - ASP.NET Core MVC / Razor Pages
 - Entity Framework Core và PostgreSQL
+- SignalR và React (`@chatscope/chat-ui-kit-react`)
 - Docker Compose (tùy chọn)
 
 ## Tính năng nổi bật: Thi & Chấm thi đa hình thức
@@ -39,6 +40,16 @@ Hệ thống hỗ trợ 4 loại câu hỏi linh hoạt, phân luồng làm bài
   - **Giáo viên**: Mở danh sách bài thi đã nộp, xem chi tiết từng câu hỏi, nhập điểm số thành phần kèm nhận xét câu hỏi và nhận xét tổng thể.
   - **Sau khi giáo viên chấm xong (`Graded`)**: Học viên sẽ xem được điểm chính thức, nhận xét của giáo viên, hướng dẫn chấm và được phép thi lại (nếu số lượt thi còn hiệu lực).
 
+## Tính năng nổi bật: Chat thời gian thực
+
+Hệ thống tích hợp chat widget thời gian thực qua SignalR (`/signalr-hubs/chat`), hỗ trợ trao đổi trực tiếp giữa học viên và giáo viên:
+
+- **Hội thoại 1-1 & Nhóm**: Tạo cuộc trò chuyện riêng tư hoặc nhóm học tập, quản lý thành viên (thêm/xóa thành viên nhóm).
+- **Nhắn tin thời gian thực**: Tự động nhận tin nhắn mới khi đang mở cửa sổ chat, hiển thị trạng thái đang nhập (`UserTyping`) và đếm số tin nhắn chưa đọc (in đậm hội thoại chưa đọc).
+- **Trả lời & Thu hồi tin nhắn**: Trích dẫn tin nhắn được trả lời (`ReplyToMessage`) và thu hồi tin nhắn đã gửi.
+- **Đính kèm tệp**: Chọn nhiều tệp đính kèm gửi kèm hoặc gửi riêng, tải xuống qua endpoint bảo mật (`/api/chat/attachments/{id}`).
+- **Quản lý hội thoại**: Tìm kiếm hội thoại, ẩn/hiện hội thoại (`IsHide`), tắt/bật thông báo (`IsMuted`).
+
 ## Chạy bằng Docker Compose
 
 Yêu cầu đã cài Docker Desktop hoặc Docker Engine có Docker Compose.
@@ -50,6 +61,8 @@ docker compose up --build
 ```
 
 Compose sẽ khởi động PostgreSQL, chờ database sẵn sàng, chạy migration, sau đó khởi động ứng dụng. Mở [http://localhost:8080](http://localhost:8080) để truy cập. Endpoint kiểm tra sức khỏe là [http://localhost:8080/health-status](http://localhost:8080/health-status).
+
+Compose lưu ASP.NET Data Protection keys trong volume `aspnet-data-protection-keys` để cookie đăng nhập và chống CSRF tiếp tục hợp lệ sau khi tạo lại container. Không xóa volume này nếu muốn giữ các cookie hiện tại; nếu xóa, người dùng cần đăng nhập lại. Cookie chống CSRF dùng `SameSite=Lax` để hoạt động trên HTTP local; khi có HTTPS, thuộc tính `Secure` được bật theo request.
 
 Dừng các container:
 
