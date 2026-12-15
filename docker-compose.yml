@@ -46,12 +46,16 @@ services:
     volumes:
       # Mount volume de anh khong bi mat khi container restart/redeploy
       - lesson-images-data:/app/App_Data/LessonImages
+      # Keep Data Protection keys stable so existing antiforgery/auth cookies remain valid
+      - aspnet-data-protection-keys:/root/.aspnet/DataProtection-Keys
     depends_on:
       db-migrator:
         condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
+  aspnet-data-protection-keys:
+    driver: local
   lesson-images-data:
     driver: local
     driver_opts:
