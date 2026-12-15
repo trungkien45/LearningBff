@@ -502,10 +502,7 @@ public class LearningBffModule : AbpModule
                 httpContext.Response.Redirect(redirectUrl);
             }
         });
-        app.UseConfiguredEndpoints(endpoints =>
-        {
-            endpoints.MapHub<ChatHub>("/signalr-hubs/chat");
-        });
+        app.UseConfiguredEndpoints();
     }
 
     private static bool IsOversizedLessonContentForm(Exception exception, Microsoft.AspNetCore.Http.HttpRequest request)
