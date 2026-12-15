@@ -296,6 +296,17 @@
   box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.25);
 }
 
+.lbff-rename-group-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.lbff-rename-group-form .lbff-dialog-input {
+  flex-basis: 100%;
+}
+
 /* Participants List */
 .lbff-participants-list {
   display: flex;

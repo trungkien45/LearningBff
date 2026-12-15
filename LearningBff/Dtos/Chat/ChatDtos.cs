@@ -84,6 +84,12 @@ public class CreateGroupConversationInput
     public List<Guid> MemberIds { get; set; } = new();
 }
 
+public class RenameGroupConversationInput
+{
+    public long ConversationId { get; set; }
+    public string Title { get; set; } = string.Empty;
+}
+
 public class GetConversationsInput : PagedAndSortedResultRequestDto
 {
     public string? Filter { get; set; }

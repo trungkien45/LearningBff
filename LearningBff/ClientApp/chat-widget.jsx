@@ -158,6 +158,9 @@ function ChatWidget() {
   const [addMemberSearch, setAddMemberSearch] = useState("");
   const [addMemberResults, setAddMemberResults] = useState([]);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
+  const [showRenameGroup, setShowRenameGroup] = useState(false);
+  const [renameGroupTitle, setRenameGroupTitle] = useState("");
+  const [renamingGroup, setRenamingGroup] = useState(false);
 
   const hubRef = useRef(null);
   const activeConvRef = useRef(null);
@@ -176,6 +179,12 @@ function ChatWidget() {
   conversationDetailRef.current = conversationDetail;
 
   const currentUserId = window.abp?.currentUser?.id || null;
+  const currentParticipant = conversationDetail?.participants?.find((p) => sameId(p.userId, currentUserId));
+  const currentParticipantRole = String(currentParticipant?.role).toLowerCase();
+  const canRenameGroup = Boolean(activeConv &&
+    (activeConv.type === 2 || String(activeConv.type).toLowerCase() === "group") &&
+    !activeConv.subjectId &&
+    (Number(currentParticipant?.role) === 3 || currentParticipantRole === "admin"));
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
@@ -256,6 +265,18 @@ function ChatWidget() {
       setConversations((prev) => prev.map((conv) => sameId(conv.id, event?.conversationId) && sameId(conv.lastMessage?.id, event?.messageId)
         ? { ...conv, lastMessage: { ...conv.lastMessage, messageType: 3 } } : conv));
     };
+    const handleConversationRenamed = (event) => {
+      if (!event?.conversationId || !event?.title) return;
+      setConversations((prev) => prev.map((conv) => sameId(conv.id, event.conversationId)
+        ? { ...conv, title: event.title }
+        : conv));
+      setActiveConv((prev) => prev && sameId(prev.id, event.conversationId)
+        ? { ...prev, title: event.title }
+        : prev);
+      setConversationDetail((prev) => prev && sameId(prev.id, event.conversationId)
+        ? { ...prev, title: event.title }
+        : prev);
+    };
     const handleUserLeftConversation = (event) => {
       const currentActive = activeConvRef.current;
 
@@ -275,6 +296,7 @@ function ChatWidget() {
     };
     connection.on("UserTyping", handleUserTyping);
     connection.on("MessageRecalled", handleMessageRecalled);
+    connection.on("ConversationRenamed", handleConversationRenamed);
     connection.on("UserLeftConversation", handleUserLeftConversation);
 
     const start = () =>
@@ -299,6 +321,7 @@ function ChatWidget() {
       connection.off("NewConversationMessage", applyIncomingMessage);
       connection.off("UserTyping", handleUserTyping);
       connection.off("MessageRecalled", handleMessageRecalled);
+      connection.off("ConversationRenamed", handleConversationRenamed);
       connection.off("UserLeftConversation", handleUserLeftConversation);
       connection.stop().catch(() => {});
       hubRef.current = null;
@@ -611,6 +634,30 @@ function ChatWidget() {
     }
   };
 
+  const handleRenameGroup = async (event) => {
+    event?.preventDefault();
+    if (!activeConv || !renameGroupTitle.trim()) return;
+    setRenamingGroup(true);
+    try {
+      const renamed = await abpRequest({
+        url: "/api/app/conversation/rename-group-conversation",
+        type: "POST",
+        contentType: "application/json",
+        data: JSON.stringify({ conversationId: activeConv.id, title: renameGroupTitle.trim() }),
+        abpHandleError: true,
+      });
+      const title = renamed?.title || renameGroupTitle.trim();
+      setActiveConv((prev) => prev ? { ...prev, title } : prev);
+      setConversations((prev) => prev.map((conv) => sameId(conv.id, activeConv.id) ? { ...conv, title } : conv));
+      setConversationDetail((prev) => prev ? { ...prev, title } : prev);
+      setShowRenameGroup(false);
+    } catch (error) {
+      setChatError(error.message || "Không đổi được tên nhóm.");
+    } finally {
+      setRenamingGroup(false);
+    }
+  };
+
   const handleLeaveConversation = async () => {
     if (!activeConv) return;
     try {
@@ -897,8 +944,28 @@ function ChatWidget() {
               {loadingDetail ? (
                 <div className="lbff-dialog-loading">Đang tải...</div>
               ) : (
-                <div className="lbff-participants-list">
-                  {conversationDetail?.participants?.map((p) => (
+                <>
+                  {showRenameGroup && canRenameGroup && (
+                    <form className="lbff-rename-group-form" onSubmit={handleRenameGroup}>
+                      <input
+                        type="text"
+                        className="lbff-dialog-input"
+                        maxLength={100}
+                        value={renameGroupTitle}
+                        onChange={(e) => setRenameGroupTitle(e.target.value)}
+                        aria-label="Tên nhóm mới"
+                        autoFocus
+                      />
+                      <button type="submit" className="lbff-dialog-btn" disabled={renamingGroup || !renameGroupTitle.trim()}>
+                        {renamingGroup ? "Đang lưu..." : "Lưu tên"}
+                      </button>
+                      <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowRenameGroup(false)}>
+                        Hủy
+                      </button>
+                    </form>
+                  )}
+                  <div className="lbff-participants-list">
+                    {conversationDetail?.participants?.map((p) => (
                     <div key={p.id} className="lbff-participant-item">
                       <div className="lbff-participant-info">
                         <Avatar name={p.userFullName || p.userName}>{initials(p.userFullName || p.userName)}</Avatar>
@@ -941,11 +1008,24 @@ function ChatWidget() {
                         </div>
                       )}
                     </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
             <div className="lbff-dialog-footer">
+              {canRenameGroup && !showRenameGroup && (
+                <button
+                  type="button"
+                  className="lbff-dialog-btn lbff-secondary"
+                  onClick={() => {
+                    setRenameGroupTitle(conversationDetail?.title || activeConv?.title || "");
+                    setShowRenameGroup(true);
+                  }}
+                >
+                  Đổi tên nhóm
+                </button>
+              )}
               <button type="button" className="lbff-dialog-btn" onClick={() => setShowAddMemberDialog(true)}>
                 Thêm thành viên
               </button>

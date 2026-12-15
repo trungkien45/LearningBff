@@ -288,6 +288,52 @@ public class ConversationAppService : LearningBffAppService
         };
     }
 
+    [HttpPost]
+    public async Task<ConversationDto> RenameGroupConversationAsync(RenameGroupConversationInput input)
+    {
+        var title = input.Title?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            throw new UserFriendlyException("Tên nhóm không được để trống.");
+        }
+        if (title.Length > 100)
+        {
+            throw new UserFriendlyException("Tên nhóm không được dài quá 100 ký tự.");
+        }
+
+        var conversation = await GetGroupConversationWithParticipantsAsync(input.ConversationId);
+        if (conversation.SubjectId != null)
+        {
+            throw new UserFriendlyException("Tên nhóm chat môn học được đồng bộ theo tên môn học.");
+        }
+
+        ValidateAdminRole(conversation, CurrentUser.GetId(), "Chỉ admin mới có quyền đổi tên nhóm.");
+
+        conversation.Title = title;
+        await _conversationRepository.UpdateAsync(conversation, autoSave: true);
+
+        var participants = await _participantRepository.GetListAsync(p => p.ConversationId == conversation.Id);
+        foreach (var participant in participants)
+        {
+            participant.TitleDisplay = title;
+            await _participantRepository.UpdateAsync(participant);
+        }
+
+        await _chatHubContext.Clients.Group($"conversation-{conversation.Id}").SendAsync("ConversationRenamed", new
+        {
+            ConversationId = conversation.Id,
+            Title = title
+        });
+
+        return new ConversationDto
+        {
+            Id = conversation.Id,
+            Title = title,
+            Type = conversation.Type,
+            AvatarUrl = conversation.AvatarUrl
+        };
+    }
+
     [Authorize(Roles = LearningBffConsts.Teacher)]
     public async Task<ConversationDto> GetOrCreateSubjectConversationAsync(long subjectId)
     {
