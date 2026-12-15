@@ -215,6 +215,13 @@
   font-weight: 600;
 }
 
+.lbff-dialog-subtitle {
+  margin-top: 3px;
+  color: #6c757d;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
 .lbff-dialog-close {
   background: transparent;
   border: none;

@@ -81,6 +81,7 @@ public class SubjectAdminAppService : LearningBffAppService
         }
 
         await _subjectRepository.InsertAsync(subject, autoSave: true);
+        await SyncSubjectConversationTeachersAsync(subject, new HashSet<Guid>(), subject.Teachers.Select(t => t.Id).ToHashSet());
 
         return await _subjectAppService.GetAsync(subject.Id);
     }
@@ -111,10 +112,11 @@ public class SubjectAdminAppService : LearningBffAppService
         subject.Description = input.Description?.Trim();
         subject.IsActive = input.IsActive;
 
+        var previousTeacherIds = subject.Teachers.Select(t => t.Id).ToHashSet();
+
         // Cập nhật quan hệ giảng viên nếu có truyền vào
         if (input.TeacherIds != null)
         {
-            var previousTeacherIds = subject.Teachers.Select(t => t.Id).ToHashSet();
             subject.Teachers.Clear();
             var teachers = new List<IdentityUser>();
             if (input.TeacherIds.Any())
@@ -122,11 +124,14 @@ public class SubjectAdminAppService : LearningBffAppService
                 teachers = await _userRepository.GetListAsync(u => input.TeacherIds.Contains(u.Id));
                 subject.Teachers.AddRange(teachers);
             }
-
-            await SyncSubjectConversationTeachersAsync(subject, previousTeacherIds, teachers.Select(t => t.Id).ToHashSet());
         }
 
         await _subjectRepository.UpdateAsync(subject, autoSave: true);
+        await SyncSubjectConversationTeachersAsync(
+            subject,
+            previousTeacherIds,
+            subject.Teachers.Select(t => t.Id).ToHashSet());
+
         return await _subjectAppService.GetAsync(subject.Id);
     }
 
@@ -160,8 +165,31 @@ public class SubjectAdminAppService : LearningBffAppService
             .FirstOrDefaultAsync();
         if (conversation == null)
         {
+            if (currentTeacherIds.Count == 0)
+            {
+                return;
+            }
+
+            conversation = new Conversation
+            {
+                SubjectId = subject.Id,
+                Title = subject.Name,
+                Type = TypeConversation.Group
+            };
+            await _conversationRepository.InsertAsync(conversation, autoSave: true);
+
+            var newParticipants = currentTeacherIds.Select(teacherId => new ConversationParticipant
+            {
+                ConversationId = conversation.Id,
+                TitleDisplay = conversation.Title,
+                UserId = teacherId,
+                Role = Role.Teacher,
+                JoinedAt = DateTime.UtcNow
+            }).ToList();
+            await _conversationParticipantRepository.InsertManyAsync(newParticipants, autoSave: true);
             return;
         }
+
         if (conversation.Title != subject.Name)
         {
             conversation.Title = subject.Name;
@@ -170,33 +198,55 @@ public class SubjectAdminAppService : LearningBffAppService
         var participants = await _conversationParticipantRepository.GetListAsync(p => p.ConversationId == conversation.Id);
         var now = DateTime.UtcNow;
 
-        foreach (var participant in participants.Where(p => previousTeacherIds.Contains(p.UserId) && !currentTeacherIds.Contains(p.UserId) && p.LeftAt == null))
+        foreach (var participant in participants.Where(p => p.LeftAt == null && !currentTeacherIds.Contains(p.UserId) && previousTeacherIds.Contains(p.UserId)))
         {
             participant.LeftAt = now;
-            await _conversationParticipantRepository.UpdateAsync(participant);
+            await _conversationParticipantRepository.UpdateAsync(participant, autoSave: true);
         }
 
-        foreach (var teacherId in currentTeacherIds.Except(previousTeacherIds))
+        foreach (var participant in participants)
         {
-            var participant = participants.FirstOrDefault(p => p.UserId == teacherId);
-            if (participant == null)
+            if (currentTeacherIds.Contains(participant.UserId))
             {
-                await _conversationParticipantRepository.InsertAsync(new ConversationParticipant
+                var changed = false;
+                if (participant.LeftAt != null)
                 {
-                    ConversationId = conversation.Id,
-                    TitleDisplay = conversation.Title,
-                    UserId = teacherId,
-                    Role = Role.Teacher,
-                    JoinedAt = now
-                });
+                    participant.LeftAt = null;
+                    participant.JoinedAt = now;
+                    changed = true;
+                }
+                if (participant.Role != Role.Teacher)
+                {
+                    participant.Role = Role.Teacher;
+                    changed = true;
+                }
+                if (participant.TitleDisplay != conversation.Title)
+                {
+                    participant.TitleDisplay = conversation.Title;
+                    changed = true;
+                }
+                if (changed)
+                {
+                    await _conversationParticipantRepository.UpdateAsync(participant, autoSave: true);
+                }
             }
-            else
+            else if (participant.TitleDisplay != conversation.Title)
             {
-                participant.Role = Role.Teacher;
-                participant.JoinedAt = now;
-                participant.LeftAt = null;
-                await _conversationParticipantRepository.UpdateAsync(participant);
+                participant.TitleDisplay = conversation.Title;
+                await _conversationParticipantRepository.UpdateAsync(participant, autoSave: true);
             }
+        }
+
+        foreach (var teacherId in currentTeacherIds.Where(id => participants.All(p => p.UserId != id)))
+        {
+            await _conversationParticipantRepository.InsertAsync(new ConversationParticipant
+            {
+                ConversationId = conversation.Id,
+                TitleDisplay = conversation.Title,
+                UserId = teacherId,
+                Role = Role.Teacher,
+                JoinedAt = now
+            }, autoSave: true);
         }
     }
 

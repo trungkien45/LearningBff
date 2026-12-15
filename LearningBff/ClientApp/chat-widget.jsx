@@ -179,12 +179,18 @@ function ChatWidget() {
   conversationDetailRef.current = conversationDetail;
 
   const currentUserId = window.abp?.currentUser?.id || null;
-  const currentParticipant = conversationDetail?.participants?.find((p) => sameId(p.userId, currentUserId));
-  const currentParticipantRole = String(currentParticipant?.role).toLowerCase();
-  const canRenameGroup = Boolean(activeConv &&
-    (activeConv.type === 2 || String(activeConv.type).toLowerCase() === "group") &&
-    !activeConv.subjectId &&
-    (Number(currentParticipant?.role) === 3 || currentParticipantRole === "admin"));
+  const activeConversationDetail = conversationDetail && sameId(conversationDetail.id, activeConv?.id)
+    ? conversationDetail
+    : null;
+  const currentParticipant = activeConversationDetail?.participants?.find((p) => sameId(p.userId, currentUserId));
+  const currentParticipantRole = String(currentParticipant?.role ?? activeConv?.currentUserRole).toLowerCase();
+  const isGroupConversation = Boolean(activeConv &&
+    (activeConv.type === 2 || String(activeConv.type).toLowerCase() === "group"));
+  const isSubjectConversation = activeConv?.subjectId != null;
+  const canManageParticipants = isGroupConversation && (isSubjectConversation
+    ? Number(currentParticipant?.role ?? activeConv?.currentUserRole) === 2 || currentParticipantRole === "teacher"
+    : Number(currentParticipant?.role ?? activeConv?.currentUserRole) === 3 || currentParticipantRole === "admin");
+  const canRenameGroup = canManageParticipants && !isSubjectConversation;
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchQuery), 300);
@@ -493,6 +499,7 @@ function ChatWidget() {
           : [conversation, ...prev];
       });
       setActiveConv(conversation);
+      setConversationDetail(null);
       setTypingUsers([]);
       setHasMore(false);
       readyForMoreRef.current = false;
@@ -505,6 +512,8 @@ function ChatWidget() {
 
   const handleSelectConversation = (conv) => {
     setActiveConv(conv);
+    setConversationDetail(null);
+    setShowRenameGroup(false);
     setTypingUsers([]);
     setConversations((prev) =>
       prev.map((c) => (sameId(c.id, conv.id) ? { ...c, unreadCount: 0 } : c))
@@ -791,7 +800,7 @@ function ChatWidget() {
                 <ConversationHeader.Actions>
                   {activeConv.type !== 1 && String(activeConv.type).toLowerCase() !== "private" && (
                     <button type="button" className="lbff-chat-action" onClick={handleOpenParticipants}>
-                      Thành viên
+                      {canManageParticipants ? "Quản lý nhóm" : "Thành viên"}
                     </button>
                   )}
                   <button type="button" className="lbff-chat-action" onClick={() => abpRequest({ url: `/api/app/conversation/toggle-mute-conversation/${encodeURIComponent(activeConv.id)}`, type: "POST", abpHandleError: true }).then((res) => { const nextMuted = typeof res === "boolean" ? res : !activeConv.isMuted; setActiveConv((prev) => prev ? { ...prev, isMuted: nextMuted } : prev); setConversations((prev) => prev.map((c) => sameId(c.id, activeConv.id) ? { ...c, isMuted: nextMuted } : c)); }).catch(() => setChatError("Không cập nhật được thông báo."))}>{activeConv.isMuted ? "Bật thông báo" : "Tắt thông báo"}</button>
@@ -935,7 +944,12 @@ function ChatWidget() {
         <div className="lbff-dialog-overlay" onClick={() => setShowParticipantsDialog(false)}>
           <div className="lbff-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="lbff-dialog-header">
-              <h3>Thành viên ({conversationDetail?.participants?.length || 0})</h3>
+              <div className="lbff-dialog-heading">
+                <h3>{canManageParticipants ? "Quản lý nhóm" : "Thành viên nhóm"}</h3>
+                <div className="lbff-dialog-subtitle">
+                  {conversationDetail?.title || activeConv?.title || "Nhóm chat"} · {conversationDetail?.participants?.length || 0} thành viên
+                </div>
+              </div>
               <button type="button" className="lbff-dialog-close" onClick={() => setShowParticipantsDialog(false)}>
                 ×
               </button>
@@ -972,7 +986,7 @@ function ChatWidget() {
                         <div>
                           <div className="lbff-participant-name">{p.userFullName || p.userName}</div>
                           <div className="lbff-participant-role">
-                            {p.role === 1 || String(p.role).toLowerCase() === "admin"
+                            {p.role === 3 || String(p.role).toLowerCase() === "admin"
                               ? "Admin"
                               : p.role === 2 || String(p.role).toLowerCase() === "teacher"
                               ? "Giáo viên"
@@ -981,23 +995,27 @@ function ChatWidget() {
                         </div>
                       </div>
                       {sameId(p.userId, currentUserId) ? (
-                        <button
-                          type="button"
-                          className="lbff-participant-action lbff-danger"
-                          onClick={() => setShowLeaveConfirm(true)}
-                        >
-                          Rời nhóm
-                        </button>
-                      ) : (
-                        <div className="lbff-participant-actions">
-                          <select
-                            value={p.role}
-                            onChange={(e) => handleSetRole(p.userId, e.target.value)}
-                            className="lbff-role-select"
+                        !isSubjectConversation && (
+                          <button
+                            type="button"
+                            className="lbff-participant-action lbff-danger"
+                            onClick={() => setShowLeaveConfirm(true)}
                           >
-                            <option value="0">Thành viên</option>
-                            <option value="1">Admin</option>
-                          </select>
+                            Rời nhóm
+                          </button>
+                        )
+                      ) : canManageParticipants ? (
+                        <div className="lbff-participant-actions">
+                          {!isSubjectConversation && (
+                            <select
+                              value={p.role}
+                              onChange={(e) => handleSetRole(p.userId, e.target.value)}
+                              className="lbff-role-select"
+                            >
+                              <option value="1">Thành viên</option>
+                              <option value="3">Admin</option>
+                            </select>
+                          )}
                           <button
                             type="button"
                             className="lbff-participant-action lbff-danger"
@@ -1006,7 +1024,7 @@ function ChatWidget() {
                             Xóa
                           </button>
                         </div>
-                      )}
+                      ) : null}
                     </div>
                     ))}
                   </div>
@@ -1026,9 +1044,11 @@ function ChatWidget() {
                   Đổi tên nhóm
                 </button>
               )}
-              <button type="button" className="lbff-dialog-btn" onClick={() => setShowAddMemberDialog(true)}>
-                Thêm thành viên
-              </button>
+              {canManageParticipants && (
+                <button type="button" className="lbff-dialog-btn" onClick={() => setShowAddMemberDialog(true)}>
+                  Thêm thành viên
+                </button>
+              )}
               <button type="button" className="lbff-dialog-btn lbff-secondary" onClick={() => setShowParticipantsDialog(false)}>
                 Đóng
               </button>

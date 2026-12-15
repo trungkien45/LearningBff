@@ -90,6 +90,12 @@ public class ConversationAppService : LearningBffAppService
                     .Select(p => p.TitleDisplay)
                     .FirstOrDefault() ?? c.Title,
                 Type = c.Type,
+                CurrentUserRole = c.SubjectId.HasValue
+                    ? (c.Subject!.Teachers.Any(t => t.Id == userId) ? Role.Teacher : Role.User)
+                    : c.Participants
+                        .Where(p => p.UserId == userId && p.LeftAt == null)
+                        .Select(p => (Role?)p.Role)
+                        .FirstOrDefault(),
                 SubjectId = c.SubjectId,
                 AvatarUrl = c.AvatarUrl,
                 IsHide = c.Participants
@@ -146,6 +152,12 @@ public class ConversationAppService : LearningBffAppService
                 .Select(p => p.TitleDisplay)
                 .FirstOrDefault() ?? c.Title,
             Type = c.Type,
+            CurrentUserRole = c.SubjectId.HasValue
+                ? (c.Subject!.Teachers.Any(t => t.Id == userId) ? Role.Teacher : Role.User)
+                : c.Participants
+                    .Where(p => p.UserId == userId && p.LeftAt == null)
+                    .Select(p => (Role?)p.Role)
+                    .FirstOrDefault(),
             SubjectId = c.SubjectId,
             AvatarUrl = c.AvatarUrl,
             IsHide = c.Participants
@@ -237,7 +249,8 @@ public class ConversationAppService : LearningBffAppService
             Id = conversation.Id,
             TargetUserId = targetUserId,
             Title = target.UserName ?? "Hội thoại",
-            Type = conversation.Type
+            Type = conversation.Type,
+            CurrentUserRole = Role.User
         };
     }
 
@@ -284,6 +297,7 @@ public class ConversationAppService : LearningBffAppService
             Id = conversation.Id,
             Title = conversation.Title,
             Type = conversation.Type,
+            CurrentUserRole = Role.Admin,
             AvatarUrl = conversation.AvatarUrl
         };
     }
@@ -330,11 +344,12 @@ public class ConversationAppService : LearningBffAppService
             Id = conversation.Id,
             Title = title,
             Type = conversation.Type,
+            CurrentUserRole = Role.Admin,
             AvatarUrl = conversation.AvatarUrl
         };
     }
 
-    [Authorize(Roles = LearningBffConsts.Teacher)]
+    [Authorize]
     public async Task<ConversationDto> GetOrCreateSubjectConversationAsync(long subjectId)
     {
         if (subjectId <= 0)
@@ -394,7 +409,7 @@ public class ConversationAppService : LearningBffAppService
                         JoinedAt = DateTime.UtcNow
                     }, autoSave: true);
                 }
-                else if (teacherParticipant.LeftAt != null)
+                else if (teacherParticipant.LeftAt != null || teacherParticipant.Role != Role.Teacher)
                 {
                     teacherParticipant.LeftAt = null;
                     teacherParticipant.JoinedAt = DateTime.UtcNow;
@@ -430,6 +445,7 @@ public class ConversationAppService : LearningBffAppService
             SubjectName = subject.Name,
             Title = conversation.Title,
             Type = conversation.Type,
+            CurrentUserRole = teacherIds.Contains(currentUserId) ? Role.Teacher : Role.User,
             AvatarUrl = conversation.AvatarUrl
         };
     }

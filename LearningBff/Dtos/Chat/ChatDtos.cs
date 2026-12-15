@@ -10,6 +10,7 @@ public class ConversationDto : EntityDto<long>
     public string? SubjectName { get; set; }
     public string Title { get; set; } = string.Empty;
     public TypeConversation Type { get; set; }
+    public Role? CurrentUserRole { get; set; }
     public string? AvatarUrl { get; set; }
     public MessageDto? LastMessage { get; set; }
     public int UnreadCount { get; set; }
