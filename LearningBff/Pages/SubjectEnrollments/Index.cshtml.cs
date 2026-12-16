@@ -51,6 +51,13 @@ public class IndexModel : AbpPageModel
         {
             ErrorMessage = ex.Message;
         }
-        return RedirectToPage(new { subjectId, search, page });
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+            $"/Subjects/{subjectId}/Enrollments",
+            new Dictionary<string, string?>
+            {
+                ["search"] = search,
+                ["page"] = Math.Max(1, page).ToString()
+            });
+        return Redirect(query);
     }
 }

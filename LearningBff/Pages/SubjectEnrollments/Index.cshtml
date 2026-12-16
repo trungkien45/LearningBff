@@ -31,7 +31,7 @@
                 {
                     <tr>
                         <td><div class="fw-semibold">@student.Name</div><div class="small text-muted">@student.Email</div></td>
-                        <td>@(student.IsActive ? "Đang học" : student.IsBlocked ? "Không thể đăng ký" : "Chưa đăng ký")</td>
+                        <td>@(student.IsActive ? "Đang học" : student.IsBlocked ? "Không thể đăng ký" : "Chưa/Huỷ đăng ký")</td>
                         <td>
                             @if (student.IsBlocked)
                             {
@@ -39,7 +39,7 @@
                                 <div class="small text-muted mt-1">Lý do: @student.BlockReason</div>
                             }
                             else if (student.IsActive) { <span class="badge text-bg-success">Đang học</span> }
-                            else { <span class="badge text-bg-light border text-dark">Đã hủy đăng ký</span> }
+                            else { <span class="badge text-bg-light border text-dark">Chưa/Huỷ đăng ký</span> }
                         </td>
                         <td>
                             <form method="post" asp-page-handler="SetBlocked" class="d-flex flex-column align-items-stretch gap-2" onsubmit="return confirm('@(student.IsBlocked ? "Bỏ chặn tài khoản này?" : "Chặn đăng ký môn học? Nếu đang học, tài khoản sẽ bị hủy đăng ký và rời nhóm chat.")')">
