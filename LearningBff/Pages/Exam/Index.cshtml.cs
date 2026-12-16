@@ -56,8 +56,6 @@ public class IndexModel : AbpPageModel
         ExamCurrentPage = Math.Max(1, examPage);
         HistoryCurrentPage = Math.Max(1, historyPage);
 
-        Subjects = await _examAppService.GetPublishedExamSubjectsAsync();
-
         var (exams, examTotal) = await _examAppService.GetPublishedExamsAsync(subjectId, ExamCurrentPage, ExamPageSize);
         ActiveExams = exams;
         ExamTotalCount = examTotal;
