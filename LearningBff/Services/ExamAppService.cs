@@ -119,11 +119,24 @@ public class ExamAppService : LearningBffAppService
     /// <summary>
     /// Danh sách môn học có đề thi để lọc
     /// </summary>
-    public async Task<List<SubjectFilterDto>> GetPublishedExamSubjectsAsync()
+    public async Task<List<SubjectFilterDto>> GetPublishedExamSubjectsAsync(
+        string? filter = null,
+        int maxResultCount = 20)
     {
-        return await (await _subjectRepository.GetQueryableAsync())
-            .Where(s => s.IsActive && s.Exams.Any(e => e.IsPublished))
+        var query = (await _subjectRepository.GetQueryableAsync())
+            .Where(s => s.IsActive && s.Exams.Any(e => e.IsPublished));
+
+        if (!string.IsNullOrWhiteSpace(filter))
+        {
+            var keyword = filter.Trim();
+            query = query.Where(s => s.Name.Contains(keyword));
+        }
+
+        var limit = Math.Clamp(maxResultCount, 1, 100);
+
+        return await query
             .OrderBy(s => s.Name)
+            .Take(limit)
             .Select(s => new SubjectFilterDto
             {
                 Id = s.Id,
@@ -612,7 +625,7 @@ public class ExamAppService : LearningBffAppService
     private async Task EnsureActiveEnrollmentAsync(Guid userId, long subjectId)
     {
         var enrolled = await _enrollmentSubjectRepository.AnyAsync(e =>
-            e.UserId == userId && e.SubjectId == subjectId && e.IsActive);
+            e.UserId == userId && e.SubjectId == subjectId && e.IsActive && !e.IsBlocked);
         if (!enrolled)
             throw new UserFriendlyException("Bạn cần đăng ký môn học để truy cập bài thi.");
     }

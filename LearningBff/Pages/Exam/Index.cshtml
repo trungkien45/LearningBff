@@ -149,22 +149,62 @@
             </div>
         </div>
 
-        @if (Model.Subjects.Any())
-        {
-            <div class="mt-4 pt-3 border-top border-secondary border-opacity-50 d-flex flex-wrap align-items-center gap-2">
+        <div class="mt-4 pt-3 border-top border-secondary border-opacity-50 d-flex flex-wrap align-items-center gap-2">
                 <span class="small text-light opacity-75 me-2"><i class="fas fa-filter"></i> Lọc theo môn:</span>
                 <a href="/Exam?tab=@Model.ActiveTab" class="btn btn-sm @(!Model.SelectedSubjectId.HasValue ? "btn-light text-dark fw-bold" : "btn-outline-light") rounded-pill px-3">
                     Tất cả
                 </a>
-                @foreach (var sub in Model.Subjects)
-                {
-                    <a href="/Exam?subjectId=@sub.Id&tab=@Model.ActiveTab"
-                       class="btn btn-sm @(Model.SelectedSubjectId == sub.Id ? "btn-light text-dark fw-bold" : "btn-outline-light") rounded-pill px-3">
-                        @sub.Name
-                    </a>
-                }
-            </div>
-        }
+                <div class="position-relative" style="min-width: 240px;">
+                    <input type="text"
+                           id="subjectAutocompleteInput"
+                           class="form-control form-control-sm rounded-pill px-3"
+                           placeholder="Tìm môn học..."
+                           value="@(Model.Subjects.FirstOrDefault(s => s.Id == Model.SelectedSubjectId)?.Name ?? "")"
+                           autocomplete="off" />
+                    <div id="subjectAutocompleteMenu"
+                         class="list-group position-absolute w-100 shadow-sm mt-1"
+                         style="z-index: 1050; display: none; max-height: 240px; overflow-y: auto;"></div>
+                </div>
+                <script>
+                    (function () {
+                        const input = document.getElementById("subjectAutocompleteInput");
+                        const menu = document.getElementById("subjectAutocompleteMenu");
+                        if (!input || !menu) return;
+                        let timer = null;
+                        const renderItems = (items) => {
+                            menu.innerHTML = "";
+                            if (!items || !items.length) {
+                                menu.style.display = "none";
+                                return;
+                            }
+                            items.forEach((s) => {
+                                const a = document.createElement("a");
+                                a.href = `/Exam?subjectId=${encodeURIComponent(s.id)}&tab=@Model.ActiveTab`;
+                                a.className = "list-group-item list-group-item-action py-2 small";
+                                a.textContent = s.name;
+                                menu.appendChild(a);
+                            });
+                            menu.style.display = "block";
+                        };
+                        const load = (q) => {
+                            fetch(`/api/app/exam/published-exam-subjects?filter=${encodeURIComponent(q || "")}&maxResultCount=20`)
+                                .then((r) => (r.ok ? r.json() : []))
+                                .then(renderItems)
+                                .catch(() => { menu.style.display = "none"; });
+                        };
+                        input.addEventListener("focus", () => load(input.value.trim()));
+                        input.addEventListener("input", () => {
+                            clearTimeout(timer);
+                            timer = setTimeout(() => load(input.value.trim()), 250);
+                        });
+                        document.addEventListener("click", (e) => {
+                            if (!input.contains(e.target) && !menu.contains(e.target)) {
+                                menu.style.display = "none";
+                            }
+                        });
+                    })();
+                </script>
+        </div>
     </div>
 
     @if (TempData["Error"] != null)
