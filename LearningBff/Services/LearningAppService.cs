@@ -645,13 +645,7 @@ public class LearningAppService : LearningBffAppService
         enrollment.IsActive = false;
         enrollment.UnregisteredAt = DateTime.UtcNow;
         await _enrollmentSubjectRepository.UpdateAsync(enrollment, autoSave: true);
-        var attempts = await (await _examResultRepository.GetQueryableAsync())
-            .Where(r => r.UserId == userId && r.Status == ExamResultStatus.InProgress && r.Exam!.SubjectId == subjectId)
-            .ToListAsync();
-        foreach (var attempt in attempts)
-            attempt.Status = ExamResultStatus.Expired;
-        if (attempts.Count > 0)
-            await _examResultRepository.UpdateManyAsync(attempts, autoSave: true);
+        await ExpireInProgressExamsAsync(subjectId, userId);
 
         // Tự động cho học viên rời khỏi nhóm chat môn học
         var conversation = await _conversationRepository.FirstOrDefaultAsync(c =>
@@ -700,5 +694,16 @@ public class LearningAppService : LearningBffAppService
                 });
             }
         }
+    }
+
+    private async Task ExpireInProgressExamsAsync(long subjectId, Guid userId)
+    {
+        var attempts = await (await _examResultRepository.GetQueryableAsync())
+            .Where(r => r.UserId == userId && r.Status == ExamResultStatus.InProgress && r.Exam!.SubjectId == subjectId)
+            .ToListAsync();
+        foreach (var attempt in attempts)
+            attempt.Status = ExamResultStatus.Expired;
+        if (attempts.Count > 0)
+            await _examResultRepository.UpdateManyAsync(attempts, autoSave: true);
     }
 }
