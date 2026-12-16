@@ -40,24 +40,26 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         _currentUser = currentUser;
     }
 
-    public async Task<(string SubjectName, List<SubjectEnrollmentStudentDto> Students)> GetStudentsAsync(long subjectId, string? search = null)
+    public async Task<(string SubjectName, List<SubjectEnrollmentStudentDto> Students, int TotalCount)> GetStudentsAsync(long subjectId, string? search = null, int page = 1, int pageSize = 20)
     {
         await EnsureSubjectAccessAsync(subjectId);
         var users = await _userRepository.GetQueryableAsync();
         var enrollments = await _enrollmentRepository.GetQueryableAsync();
-        var teacherRole = await GetRoleIdByNameAsync(LearningBffConsts.Teacher);
-        var subjectTeacherIds = await (await _subjectRepository.GetQueryableAsync())
-            .Where(s => s.Id == subjectId).SelectMany(s => s.Teachers.Select(t => t.Id)).ToListAsync();
-        var userRows = await users.Where(u =>
-                !u.Roles.Any(r => r.RoleId == teacherRole) || subjectTeacherIds.Contains(u.Id))
-            .Where(u => string.IsNullOrWhiteSpace(search)
+        var query = users.Where(u => string.IsNullOrWhiteSpace(search)
                 || u.Name.Contains(search!) || u.Surname.Contains(search!)
-                || (u.Email != null && u.Email.Contains(search!)) || (u.UserName != null && u.UserName.Contains(search!)))
+                || (u.Email != null && u.Email.Contains(search!)) || (u.UserName != null && u.UserName.Contains(search!)));
+        var totalCount = await query.CountAsync();
+        var safePage = Math.Max(1, page);
+        var safePageSize = Math.Clamp(pageSize, 1, 100);
+        var userRows = await query
             .OrderBy(u => u.Name).ThenBy(u => u.Surname)
+            .Skip((safePage - 1) * safePageSize).Take(safePageSize)
             .Select(u => new { u.Id, u.Name, u.Surname, u.Email })
             .ToListAsync();
+        var userIds = userRows.Select(u => u.Id).ToList();
         var enrollmentRows = await enrollments.Where(e => e.SubjectId == subjectId)
-            .Select(e => new { e.UserId, e.IsActive, e.IsBlocked }).ToListAsync();
+            .Where(e => userIds.Contains(e.UserId))
+            .Select(e => new { e.UserId, e.IsActive, e.IsBlocked, e.BlockReason }).ToListAsync();
         var enrollmentByUser = enrollmentRows.ToDictionary(e => e.UserId);
         var subject = await _subjectRepository.GetAsync(subjectId);
 
@@ -70,10 +72,11 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
                 Name = $"{u.Name} {u.Surname}".Trim(),
                 Email = u.Email,
                 IsActive = enrollment?.IsActive == true,
-                IsBlocked = enrollment?.IsBlocked == true
+                IsBlocked = enrollment?.IsBlocked == true,
+                BlockReason = enrollment?.BlockReason
             };
         }).ToList();
-        return (subject.Name, students);
+        return (subject.Name, students, totalCount);
     }
 
     private async Task<Guid> GetRoleIdByNameAsync(string roleName)
@@ -83,13 +86,14 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         return role?.Id ?? Guid.Empty;
     }
 
-    public async Task SetBlockedAsync(long subjectId, Guid userId, bool isBlocked)
+    public async Task SetBlockedAsync(long subjectId, Guid userId, bool isBlocked, string? reason = null)
     {
         var subject = await EnsureSubjectAccessAsync(subjectId);
         var user = await _userRepository.GetAsync(userId);
-        var teacherRoleId = await GetRoleIdByNameAsync(LearningBffConsts.Teacher);
-        if (user.Roles.Any(r => r.RoleId == teacherRoleId) && !subject.Teachers.Any(t => t.Id == userId))
-            throw new UserFriendlyException("Chỉ giáo viên được phân công môn này mới có thể tự chặn đăng ký.");
+        if (isBlocked && string.IsNullOrWhiteSpace(reason))
+            throw new UserFriendlyException("Vui lòng nhập lý do chặn đăng ký.");
+        if (!string.IsNullOrWhiteSpace(reason) && reason.Length > 500)
+            throw new UserFriendlyException("Lý do chặn không được vượt quá 500 ký tự.");
         var enrollment = await _enrollmentRepository.FirstOrDefaultAsync(e => e.SubjectId == subjectId && e.UserId == userId);
         if (enrollment == null)
         {
@@ -99,6 +103,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
                 UserId = userId,
                 IsActive = false,
                 IsBlocked = isBlocked,
+                BlockReason = isBlocked ? reason!.Trim() : null,
                 RegisteredAt = DateTime.UtcNow
             };
             await _enrollmentRepository.InsertAsync(enrollment, autoSave: true);
@@ -106,6 +111,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         else
         {
             enrollment.IsBlocked = isBlocked;
+            enrollment.BlockReason = isBlocked ? reason!.Trim() : null;
             if (isBlocked && enrollment.IsActive)
             {
                 enrollment.IsActive = false;
@@ -115,7 +121,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         }
 
         if (isBlocked)
-            await RemoveFromSubjectChatAsync(subjectId, userId, user, subject.Name);
+            await RemoveFromSubjectChatAsync(subjectId, userId, user, subject.Name, reason!.Trim());
     }
 
     private async Task<Subject> EnsureSubjectAccessAsync(long subjectId)
@@ -129,7 +135,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         return found;
     }
 
-    private async Task RemoveFromSubjectChatAsync(long subjectId, Guid userId, IdentityUser user, string subjectName)
+    private async Task RemoveFromSubjectChatAsync(long subjectId, Guid userId, IdentityUser user, string subjectName, string reason)
     {
         // Leaving the chat is handled through the same participant state used by subject chat membership.
         var conversation = await _conversationRepository.FirstOrDefaultAsync(c => c.SubjectId == subjectId && c.Type == TypeConversation.Group);
@@ -140,7 +146,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         participant.LeftAt = DateTime.UtcNow;
         await _participantRepository.UpdateAsync(participant, autoSave: true);
         var name = $"{user.Name} {user.Surname}".Trim();
-        var content = $"{name} đã bị chặn đăng ký môn {subjectName} và được đưa khỏi nhóm.";
+        var content = $"{name} đã bị chặn đăng ký môn {subjectName} và được đưa khỏi nhóm. Lý do: {reason}";
         var message = new Message
         {
             ConversationId = conversation.Id,

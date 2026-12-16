@@ -9,7 +9,7 @@
         <div>
             <a href="javascript:history.back()" class="text-decoration-none small"><i class="fas fa-arrow-left me-1"></i>Quay lại môn học</a>
             <h1 class="h3 mt-2 mb-1">Học viên: @Model.SubjectName</h1>
-            <p class="text-muted mb-0">Tìm học viên theo tên, email hoặc tài khoản. Học viên đang học sẽ bị hủy đăng ký và rời nhóm chat khi bị chặn.</p>
+            <p class="text-muted mb-0">Tìm trong toàn bộ tài khoản. Khi chặn, ghi rõ lý do; người đang học sẽ bị hủy đăng ký và rời nhóm chat.</p>
         </div>
     </div>
 
@@ -25,22 +25,38 @@
     <div class="card border-0 shadow-sm">
         <div class="table-responsive">
             <table class="table align-middle mb-0">
-                <thead class="table-light"><tr><th>Tài khoản</th><th>Đăng ký</th><th>Trạng thái</th><th class="text-end">Thao tác</th></tr></thead>
+                <thead class="table-light"><tr><th>Tài khoản</th><th>Đăng ký</th><th>Trạng thái / lý do</th><th style="min-width: 270px">Thao tác</th></tr></thead>
                 <tbody>
                 @foreach (var student in Model.Students)
                 {
                     <tr>
                         <td><div class="fw-semibold">@student.Name</div><div class="small text-muted">@student.Email</div></td>
                         <td>@(student.IsActive ? "Đang học" : student.IsBlocked ? "Không thể đăng ký" : "Chưa đăng ký")</td>
-                        <td>@if (student.IsBlocked) { <span class="badge text-bg-danger">Đã chặn đăng ký</span> } else if (student.IsActive) { <span class="badge text-bg-success">Đang học</span> } else { <span class="badge text-bg-light border text-dark">Đã hủy đăng ký</span> }</td>
-                        <td class="text-end">
-                            <form method="post" asp-page-handler="SetBlocked" class="d-inline" onsubmit="return confirm('@(student.IsBlocked ? "Bỏ chặn học viên này?" : "Chặn học viên đăng ký môn này? Nếu đang học, học viên sẽ bị hủy đăng ký và rời nhóm chat môn.")')">
+                        <td>
+                            @if (student.IsBlocked)
+                            {
+                                <span class="badge text-bg-danger">Đã chặn đăng ký</span>
+                                <div class="small text-muted mt-1">Lý do: @student.BlockReason</div>
+                            }
+                            else if (student.IsActive) { <span class="badge text-bg-success">Đang học</span> }
+                            else { <span class="badge text-bg-light border text-dark">Đã hủy đăng ký</span> }
+                        </td>
+                        <td>
+                            <form method="post" asp-page-handler="SetBlocked" class="d-flex flex-column align-items-stretch gap-2" onsubmit="return confirm('@(student.IsBlocked ? "Bỏ chặn tài khoản này?" : "Chặn đăng ký môn học? Nếu đang học, tài khoản sẽ bị hủy đăng ký và rời nhóm chat.")')">
                                 <input type="hidden" name="subjectId" value="@Model.SubjectId" />
                                 <input type="hidden" name="userId" value="@student.UserId" />
                                 <input type="hidden" name="isBlocked" value="@((!student.IsBlocked).ToString().ToLower())" />
                                 <input type="hidden" name="search" value="@Model.Search" />
-                                @if (student.IsBlocked) { <button class="btn btn-sm btn-outline-success"><i class="fas fa-unlock me-1"></i>Bỏ chặn</button> }
-                                else { <button class="btn btn-sm btn-outline-danger"><i class="fas fa-ban me-1"></i>Chặn đăng ký</button> }
+                                <input type="hidden" name="page" value="@Model.CurrentPage" />
+                                @if (student.IsBlocked)
+                                {
+                                    <button class="btn btn-sm btn-outline-success align-self-end"><i class="fas fa-unlock me-1"></i>Bỏ chặn</button>
+                                }
+                                else
+                                {
+                                    <input name="reason" class="form-control form-control-sm" maxlength="500" placeholder="Lý do chặn (bắt buộc)" required />
+                                    <button class="btn btn-sm btn-outline-danger align-self-end"><i class="fas fa-ban me-1"></i>Chặn đăng ký</button>
+                                }
                             </form>
                         </td>
                     </tr>
@@ -49,6 +65,21 @@
                 </tbody>
             </table>
         </div>
-        <div class="card-footer bg-white small text-muted">Hiển thị @Model.Students.Count học viên</div>
+        <div class="card-footer bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="small text-muted">Hiển thị @Model.Students.Count / @Model.TotalCount tài khoản · Trang @Model.CurrentPage / @Model.TotalPages</span>
+            @if (Model.TotalPages > 1)
+            {
+                <nav aria-label="Phân trang tài khoản">
+                    <ul class="pagination pagination-sm mb-0">
+                        <li class="page-item @(Model.CurrentPage <= 1 ? "disabled" : "")"><a class="page-link" href="?subjectId=@Model.SubjectId&search=@Model.Search&page=@(Model.CurrentPage - 1)">Trước</a></li>
+                        @for (var pageNumber = Math.Max(1, Model.CurrentPage - 2); pageNumber <= Math.Min(Model.TotalPages, Model.CurrentPage + 2); pageNumber++)
+                        {
+                            <li class="page-item @(pageNumber == Model.CurrentPage ? "active" : "")"><a class="page-link" href="?subjectId=@Model.SubjectId&search=@Model.Search&page=@pageNumber">@pageNumber</a></li>
+                        }
+                        <li class="page-item @(Model.CurrentPage >= Model.TotalPages ? "disabled" : "")"><a class="page-link" href="?subjectId=@Model.SubjectId&search=@Model.Search&page=@(Model.CurrentPage + 1)">Sau</a></li>
+                    </ul>
+                </nav>
+            }
+        </div>
     </div>
 </div>

@@ -20,6 +20,7 @@ public class EnrollmentSubject : FullAuditedAggregateRoot<long>
     public Subject? Subject { get; set; }
     public bool IsActive { get; set; } = true;
     public bool IsBlocked { get; set; }
+    public string? BlockReason { get; set; }
     public DateTime RegisteredAt { get; set; } = DateTime.UtcNow;
     public DateTime? UnregisteredAt { get; set; }
 }
