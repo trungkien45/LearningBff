@@ -20,6 +20,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
     private readonly IRepository<ConversationParticipant, long> _participantRepository;
     private readonly IRepository<Conversation, long> _conversationRepository;
     private readonly IRepository<Message, long> _messageRepository;
+    private readonly IRepository<ExamResult, long> _examResultRepository;
     private readonly ICurrentUser _currentUser;
 
     public SubjectEnrollmentManagementAppService(
@@ -29,6 +30,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         IRepository<ConversationParticipant, long> participantRepository,
         IRepository<Conversation, long> conversationRepository,
         IRepository<Message, long> messageRepository,
+        IRepository<ExamResult, long> examResultRepository,
         ICurrentUser currentUser)
     {
         _subjectRepository = subjectRepository;
@@ -37,6 +39,7 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         _participantRepository = participantRepository;
         _conversationRepository = conversationRepository;
         _messageRepository = messageRepository;
+        _examResultRepository = examResultRepository;
         _currentUser = currentUser;
     }
 
@@ -121,7 +124,16 @@ public class SubjectEnrollmentManagementAppService : LearningBffAppService
         }
 
         if (isBlocked)
+        {
+            var attempts = await (await _examResultRepository.GetQueryableAsync())
+                .Where(r => r.UserId == userId && r.Status == ExamResultStatus.InProgress && r.Exam!.SubjectId == subjectId)
+                .ToListAsync();
+            foreach (var attempt in attempts)
+                attempt.Status = ExamResultStatus.Expired;
+            if (attempts.Count > 0)
+                await _examResultRepository.UpdateManyAsync(attempts, autoSave: true);
             await RemoveFromSubjectChatAsync(subjectId, userId, user, subject.Name, reason!.Trim());
+        }
     }
 
     private async Task<Subject> EnsureSubjectAccessAsync(long subjectId)
