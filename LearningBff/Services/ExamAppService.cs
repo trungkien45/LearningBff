@@ -625,7 +625,7 @@ public class ExamAppService : LearningBffAppService
     private async Task EnsureActiveEnrollmentAsync(Guid userId, long subjectId)
     {
         var enrolled = await _enrollmentSubjectRepository.AnyAsync(e =>
-            e.UserId == userId && e.SubjectId == subjectId && e.IsActive);
+            e.UserId == userId && e.SubjectId == subjectId && e.IsActive && !e.IsBlocked);
         if (!enrolled)
             throw new UserFriendlyException("Bạn cần đăng ký môn học để truy cập bài thi.");
     }
